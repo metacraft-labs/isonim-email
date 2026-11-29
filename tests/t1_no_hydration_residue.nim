@@ -5,21 +5,37 @@
 ## states via the list overload, and resources a template tracks via
 ## `trackAsync` against the render's own registry — the async halves are
 ## pinned directly below. Pending state held by isonim's own primitives
-## (an `AsyncState` signal left `asLoading`, an async `createResource`
-## whose future never completes) fails the render when the template reads
-## it, with no opt-in call; a resource created under the render's root
-## fails it even when only its `data` is read (or nothing at all), found
-## through the resources the root registers. Resolved resources are the
-## negative control.
+## (an `AsyncState` signal left `asLoading`, an async value — `createAsync`
+## — whose future never completes) fails the render when the template
+## reads it, with no opt-in call; an async value created under the render's
+## root fails it even when only its `val` is read (or nothing at all), found
+## through the computations the root owns. A `read` that waits fails the
+## render whether or not a loading boundary takes the wait: with none it is
+## a diagnostic, not a bare `NotReadyError`, and a boundary's fallback is a
+## spinner. An async value still `pending` (a new question asked, the old
+## answer shown) fails it too. Settled values are the negative control.
+##
+## These cases once used isonim's older resource API, which async values
+## replace. The mapping, with the meaning of each case unchanged:
+## `createResource(fetcher)` with a future that never completes ->
+## `createAsync` with that future; `initialValue` -> `placeholder`;
+## `data.val` -> `val`; a synchronous `createResource` -> an answer the
+## value already has (`known`); `createDeferredResource` + `resolve` -> a
+## completed future, its callback drained; `reject` -> a call that fails;
+## `state.value == rsReady` -> `ready`; the diagnostic's `rsPending` ->
+## `status loading`, and "a resource the template created is still
+## pending" -> "an async value the template created has no settled
+## answer". The probe check reads the observers of the value's status (its
+## state signal before).
 ##
 ## No mocks: the templates use the real reactive core and real
 ## cross-target futures.
 ##
 ## Backend-independent (reactive core + tree walk), so `just test` also runs
 ## it on JS.
-import std/[strutils, tables, unittest]
-import isonim/core/computation
-import isonim/core/resource
+import std/[options, strutils, tables, unittest]
+import isonim/core/[computation, graph, loading]
+import isonim/services/async_value
 import nim_everywhere/async_compat
 import isonim_email
 
@@ -76,9 +92,14 @@ proc neverFuture(): PlatformFuture[string] =
   else:
     newFuture[string]("never completes")
 
+proc neverAnswers(q: int): PlatformFuture[string] = neverFuture()
+  ## A service whose answer never comes.
+
+proc question(): int = 1
+  ## The one question these templates ask.
+
 proc pendingResourceTpl(r: EmailRenderer; x: int): EmailNode =
-  let user = createResource(proc(info: ResourceFetcherInfo[string]):
-      PlatformFuture[string] = neverFuture())
+  let user = createAsync(question, neverAnswers)
   ui(r):
     mailDocument(lang = "en", title = "Resource"):
       mailSection:
@@ -89,20 +110,19 @@ proc pendingResourceTpl(r: EmailRenderer; x: int): EmailNode =
           p: text user.val
 
 proc dataOnlyResourceTpl(r: EmailRenderer; x: int): EmailNode =
-  # Only `data` is read: its initial value would reach the email as-is.
-  let user = createResource(proc(info: ResourceFetcherInfo[string]):
-      PlatformFuture[string] = neverFuture(), initialValue = "Loading…")
+  # Only `val` is read: its placeholder would reach the email as-is.
+  let user = createAsync(question, neverAnswers,
+    placeholder = some("Loading…"))
   ui(r):
     mailDocument(lang = "en", title = "Data only"):
       mailSection:
         h1: text "Account"
-        p: text user.data.val
+        p: text user.val
 
 proc unreadNestedResourceTpl(r: EmailRenderer; x: int): EmailNode =
   # Created inside a template-owned memo, and never read at all.
   let label = createMemo(proc(): string =
-    discard createResource(proc(info: ResourceFetcherInfo[string]):
-        PlatformFuture[string] = neverFuture())
+    discard createAsync(question, neverAnswers)
     "Account")
   ui(r):
     mailDocument(lang = "en", title = "Nested"):
@@ -111,15 +131,20 @@ proc unreadNestedResourceTpl(r: EmailRenderer; x: int): EmailNode =
 
 proc settledResourcesTpl(r: EmailRenderer; x: int): EmailNode =
   # Created under the render's root and settled before it returns.
-  let sync = createResource(proc(): string = "Ada")
-  let deferred = createDeferredResource[string]("…")
-  deferred.resolve("Lovelace")
-  let failed = createDeferredResource[string]()
-  failed.reject("offline")
+  let sync = createAsync(question, neverAnswers,
+    known = proc(q: int): Option[string] = some("Ada"))
+  let deferred = createAsync(question,
+    proc(q: int): PlatformFuture[string] = newCompletedFuture("Lovelace"),
+    placeholder = some("…"))
+  drainPlatformCallbacks()
+  let failed = createAsync(question,
+    proc(q: int): PlatformFuture[string] = raise newException(IOError,
+      "offline"))
+  discard failed
   ui(r):
     mailDocument(lang = "en", title = "Settled"):
       mailSection:
-        h1: text sync.data.val & " " & deferred.resource.data.val
+        h1: text sync.val & " " & deferred.val
 
 proc memoOverLoadingTpl(r: EmailRenderer; x: int): EmailNode =
   # The read happens inside a memo the template owns, not in the body.
@@ -132,7 +157,7 @@ proc memoOverLoadingTpl(r: EmailRenderer; x: int): EmailNode =
         h1: text "Status"
         p: text label.val
 
-var readyUser: Resource[string]
+var readyUser: AsyncValue[string]
   ## Resolved before the render, as the contract requires.
 
 proc resolvedTpl(r: EmailRenderer; x: int): EmailNode =
@@ -153,6 +178,76 @@ proc renderError(fn: proc()): string =
   except EmailRenderError as e:
     return e.msg
   ""
+
+proc statusStates(o: OwnerBase): seq[MemoSignalState[AsyncStatus]] =
+  ## The status memos of the async values under `o` (the value's `status`
+  ## is the memo its accessors read), found the way the render's guard
+  ## finds them: through the computations `o` owns, at any depth.
+  if o == nil: return
+  if o of ComputationBase and ComputationBase(o).memoSignal != nil and
+      ComputationBase(o).memoSignal of MemoSignalState[AsyncStatus]:
+    result.add MemoSignalState[AsyncStatus](ComputationBase(o).memoSignal)
+  for child in o.owned:
+    result.add statusStates(child)
+
+# Async values created outside the render, as a ViewModel's are, and read
+# by the template. Each test makes its value in `outside` and disposes it.
+var shared: AsyncValue[string]
+
+proc outside(make: proc(): AsyncValue[string]): proc() =
+  ## Creates `shared` in a root of its own (not the render's) and returns
+  ## that root's dispose.
+  var dispose: proc()
+  createRoot(proc(d: proc()) =
+    dispose = d
+    shared = make())
+  dispose
+
+proc readNoBoundaryTpl(r: EmailRenderer; x: int): EmailNode =
+  # `read` with no loading boundary above it, at the template's top level.
+  let name = shared.read
+  ui(r):
+    mailDocument(lang = "en", title = "Read"):
+      mailSection:
+        h1: text name
+
+proc columnOf(r: EmailRenderer): (EmailNode, EmailNode) =
+  ## A document with one column, and that column: where the boundaries
+  ## below place what they show.
+  let doc = ui(r):
+    mailDocument(lang = "en", title = "Boundary"):
+      mailSection:
+        mailColumn:
+          h1: text "Account"
+  (doc, doc.children[0].children[0])
+
+proc boundaryTpl(r: EmailRenderer; x: int): EmailNode =
+  # A loading boundary placed in the email: its fallback is a spinner.
+  # The body reads the value once, while it is built.
+  let (doc, column) = columnOf(r)
+  proc content(): EmailNode =
+    let name = shared.read
+    result = r.createElement("p")
+    r.setTextContent(result, name)
+  proc spinner(): EmailNode =
+    result = r.createElement("p")
+    r.setTextContent(result, "Loading…")
+  loadingBoundary(content, spinner, placeIn(r, column))
+  doc
+
+proc boundaryEffectTpl(r: EmailRenderer; x: int): EmailNode =
+  # The same, with the read inside a computation of the body.
+  let (doc, column) = columnOf(r)
+  proc content(): EmailNode =
+    let node = r.createElement("p")
+    createRenderEffect(proc() =
+      r.setTextContent(node, shared.read))
+    node
+  proc spinner(): EmailNode =
+    result = r.createElement("p")
+    r.setTextContent(result, "Loading…")
+  loadingBoundary(content, spinner, placeIn(r, column))
+  doc
 
 suite "no hydration residue":
   test "signals and memos resolve; output carries no residue":
@@ -258,26 +353,26 @@ suite "no hydration residue":
     check "asLoading" in msg
     check "t1_no_hydration_residue.nim" in msg
 
-  test "an async createResource that never completes fails the render":
+  test "an async value that never answers fails the render":
     let msg = renderError(proc() = discard renderEmail(pendingResourceTpl, 0))
     check "E-STRUCT-REACTIVE-RESIDUE" in msg
-    check "rsPending" in msg
+    check "status loading" in msg
 
-  test "a pending resource whose state is never read fails the render":
+  test "a loading async value whose status is never read fails the render":
     let msg = renderError(proc() = discard renderEmail(dataOnlyResourceTpl, 0))
     check "E-STRUCT-REACTIVE-RESIDUE" in msg
-    check "a resource the template created is still pending" in msg
-    check "rsPending" in msg
+    check "an async value the template created has no settled answer" in msg
+    check "status loading" in msg
     check "t1_no_hydration_residue.nim" in msg
 
-  test "a pending resource created in a template-owned memo fails the render":
+  test "a loading async value created in a template-owned memo fails the render":
     let msg = renderError(proc() =
       discard renderEmail(unreadNestedResourceTpl, 0))
     check "E-STRUCT-REACTIVE-RESIDUE" in msg
-    check "a resource the template created is still pending" in msg
-    check "rsPending" in msg
+    check "an async value the template created has no settled answer" in msg
+    check "status loading" in msg
 
-  test "resources the template settles before returning pass":
+  test "async values the template settles before returning pass":
     let res = renderEmail(settledResourcesTpl, 0)
     check "Ada Lovelace" in res.html
 
@@ -286,17 +381,65 @@ suite "no hydration residue":
     check "E-STRUCT-REACTIVE-RESIDUE" in msg
     check "asLoading" in msg
 
-  test "resources resolved before the render pass; no probe outlives it":
+  test "async values settled before the render pass; no probe outlives it":
     var root: proc()
+    var owner: OwnerBase
     createRoot(proc(dispose: proc()) =
       root = dispose
-      readyUser = createResource(proc(info: ResourceFetcherInfo[string]):
-          PlatformFuture[string] = newCompletedFuture("Ada")))
+      owner = getOwner()
+      readyUser = createAsync(question,
+        proc(q: int): PlatformFuture[string] = newCompletedFuture("Ada")))
     drainPlatformCallbacks()
-    check readyUser.state.value == rsReady
+    check readyUser.ready
     let res = renderEmail(resolvedTpl, 0)
     check "Ada" in res.html
     check "Spinner" notin res.html
     # The render's probe listener was unlinked from the signal it read.
-    check readyUser.state.observers.len == 0
+    let statuses = statusStates(owner)
+    check statuses.len == 1
+    for s in statuses:
+      for o in s.observers:
+        check o.fn != nil # the value's own memos only, no body-less probe
     root()
+
+  test "a read that waits, with no loading boundary, fails the render":
+    let release = outside(proc(): AsyncValue[string] =
+      createAsync(question, neverAnswers))
+    let msg = renderError(proc() = discard renderEmail(readNoBoundaryTpl, 0))
+    check "E-STRUCT-REACTIVE-RESIDUE" in msg
+    check "no answer yet" in msg
+    release()
+
+  test "a loading boundary whose fallback would show fails the render":
+    let release = outside(proc(): AsyncValue[string] =
+      createAsync(question, neverAnswers))
+    for tpl in [boundaryTpl, boundaryEffectTpl]:
+      let msg = renderError(proc() = discard renderEmail(tpl, 0))
+      check "E-STRUCT-REACTIVE-RESIDUE" in msg
+      check "status loading" in msg
+    release()
+
+  test "a loading boundary over a settled value renders its content":
+    let release = outside(proc(): AsyncValue[string] =
+      createAsync(question, neverAnswers,
+        known = proc(q: int): Option[string] = some("Ada")))
+    check shared.ready
+    for tpl in [boundaryTpl, boundaryEffectTpl, readNoBoundaryTpl]:
+      let res = renderEmail(tpl, 0)
+      check "Ada" in res.html
+      check "Loading" notin res.html
+    release()
+
+  test "a value asked again, its old answer shown (pending), fails the render":
+    let q = createSignal(1)
+    let release = outside(proc(): AsyncValue[string] =
+      createAsync(proc(): int = q.val, neverAnswers,
+        known = proc(n: int): Option[string] =
+          (if n == 1: some("Ada") else: none(string))))
+    check shared.ready
+    q.val = 2
+    check shared.pending
+    let msg = renderError(proc() = discard renderEmail(readNoBoundaryTpl, 0))
+    check "E-STRUCT-REACTIVE-RESIDUE" in msg
+    check "status pending" in msg
+    release()

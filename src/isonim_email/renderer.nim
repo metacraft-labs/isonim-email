@@ -18,8 +18,9 @@
 import std/[strutils, tables]
 import isonim/renderers/abstract_renderer
 import isonim/core/owner
-import isonim/core/[types, graph, signals, computation, resource]
+import isonim/core/[types, graph, signals, computation, batch]
 import isonim/viewmodel
+from isonim/services/async_value import AsyncStatus
 import ./style/tokens
 import ./target
 import ./markup_types
@@ -491,10 +492,12 @@ proc assertNoPendingAsync*(r: EmailRenderer) =
 # memos the template creates land in theirs, and those computations are
 # owned by the render's root. After the template returns, the guard
 # walks the probe plus the root's owned computations and inspects each
-# source's current value: an `AsyncState` still `asLoading`, or a
-# `ResourceState` still `rsPending`/`rsRefreshing` (what `loading`
-# reads), is pending async state that shaped the output — the email
-# would carry a spinner — so the render fails.
+# source's current value: an `AsyncState` still `asLoading`, or an async
+# value's status (`isonim/services/async_value`: what its `status`,
+# `loading`, `pending`, `ready` and `read` read) still `loading` or
+# `pending`, is pending async state that shaped the output — the email
+# would carry a spinner, or the answer to an older question — so the
+# render fails.
 #
 # The probe has no body (`fn` is nil). If the template writes a signal
 # it read, the core queues the probe as an observer and
@@ -502,23 +505,32 @@ proc assertNoPendingAsync*(r: EmailRenderer) =
 # never re-runs. The probe is unlinked from every source before the
 # root is disposed (`releaseAsyncProbe`), so it outlives no render.
 #
-# Resources need no read at all: every isonim resource registers its
-# state with the owner current at its creation, so after the template
-# returns the guard also enumerates the resources created under the
-# render's root (`ownedResourceStates`: the root and every computation
-# it owns) and fails on any still pending, whether or not the template
-# read it — a resource whose `data` alone was read would otherwise put
-# its initial value ("Loading…") into the email. The read-tracking above
-# is still what catches the rest: an `AsyncState` signal (plain signals
-# register nowhere), and a pending resource created OUTSIDE the render
-# that the template reads.
+# Async values need no read at all: an async value lives in a root owned
+# by the owner current at its creation, and its status is a memo that
+# root owns. So after the template returns the guard also walks the
+# computations the render's root owns, at any depth, and fails on any
+# async status still `loading` or `pending`, whether or not the template
+# read it — a value whose `val` alone was read would otherwise put its
+# placeholder ("Loading…") into the email. That walk runs first, so a
+# value the template created is reported as such. The read-tracking
+# above is still what catches the rest: an `AsyncState` signal (plain
+# signals register nowhere), and a pending async value created OUTSIDE
+# the render whose status the template reads (`read`, `loading`, …).
 #
-# Limits, stated plainly: reads made under `untrack`, reads of a memo
-# created outside the render whose own sources are pending, and anything
-# inside a nested `createRoot` (which clears the listener and is not
-# owned by its parent, so neither its reads nor its resources are
-# reached) are invisible here. `trackAsync` remains the explicit way to
-# register such a load.
+# A loading boundary (`isonim/core/loading`) placed in an email is caught
+# the same way: the read that waited, or the computation the boundary
+# keeps to build its body again, reads the status, so a render whose
+# boundary would show its fallback fails instead of sending it. A `read`
+# that waits with no boundary above it raises `NotReadyError`, which the
+# render entries report as this diagnostic.
+#
+# Limits, stated plainly: reads made under `untrack`; reads of an async
+# value created outside the render through `val`, `withVal`,
+# `provisional`, `done`, `error` or `inFlight` alone (they read memos
+# derived from the status, not the status); reads of a memo created
+# outside the render whose own sources are pending; and anything inside a
+# `createDetachedRoot` (not owned by the render) are invisible here.
+# `trackAsync` remains the explicit way to register such a load.
 
 proc newAsyncProbe*(): ComputationBase =
   ## A body-less computation used as the listener while a template runs,
@@ -543,6 +555,25 @@ proc releaseAsyncProbe*(probe: ComputationBase) =
   if probe != nil:
     cleanNode(probe)
 
+const unsettled = {AsyncStatus.loading, AsyncStatus.pending}
+  ## The async statuses an email cannot be rendered over: no answer yet
+  ## (`loading`, the output would carry a placeholder or a fallback), or
+  ## a new question asked with the old answer shown (`pending`, the output
+  ## would carry an answer to a question no longer asked). `idle` (nothing
+  ## asked), `ready` and `failed` are settled.
+
+proc currentStatus(s: MemoSignalState[AsyncStatus]): AsyncStatus =
+  ## The status `s` holds now: a memo is brought up to date when it is
+  ## read, so a stale one is refreshed first (untracked, through the
+  ## core's own read). A memo whose last run raised keeps its last value.
+  if s.memoComputation == nil:
+    return s.value
+  let m = Memo[AsyncStatus](signal: s, computation: s.memoComputation)
+  try:
+    untrack(proc(): AsyncStatus = m.val)
+  except CatchableError:
+    s.value
+
 proc pendingStateOf(s: SignalStateBase): string =
   ## The pending state `s` currently holds, named for the diagnostic, or
   ## "" when it holds none (or is not an async-state signal at all).
@@ -552,14 +583,14 @@ proc pendingStateOf(s: SignalStateBase): string =
   elif s of MemoSignalState[AsyncState]:
     if MemoSignalState[AsyncState](s).value == asLoading:
       return "AsyncState asLoading (memo)"
-  elif s of SignalState[ResourceState]:
-    let v = SignalState[ResourceState](s).value
-    if v in {rsPending, rsRefreshing}:
-      return "resource state " & $v
-  elif s of MemoSignalState[ResourceState]:
-    let v = MemoSignalState[ResourceState](s).value
-    if v in {rsPending, rsRefreshing}:
-      return "resource state " & $v & " (memo)"
+  elif s of MemoSignalState[AsyncStatus]:
+    let v = currentStatus(MemoSignalState[AsyncStatus](s))
+    if v in unsettled:
+      return "async value status " & $v
+  elif s of SignalState[AsyncStatus]:
+    let v = SignalState[AsyncStatus](s).value
+    if v in unsettled:
+      return "async value status " & $v
   ""
 
 proc findPendingRead(o: OwnerBase): string =
@@ -578,24 +609,46 @@ proc findPendingRead(o: OwnerBase): string =
       return found
   ""
 
-proc assertNoPendingResources*(root: OwnerBase; tree: EmailNode) =
-  ## Fails the render when a resource created under `root` — in the
-  ## template body or inside any computation the root owns — is still
-  ## pending (`rsPending`/`rsRefreshing`), read or not. Run before the
-  ## root is disposed (disposal clears the record). Raises
-  ## `EmailRenderError` (E-STRUCT-REACTIVE-RESIDUE) naming the state and
-  ## the template's root element.
-  for s in ownedResourceStates(root):
-    let v = s.value
-    if v in {rsPending, rsRefreshing}:
-      let where =
-        if tree == nil: "unknown location"
-        else: $tree.origin
-      raise newException(EmailRenderError,
-        "E-STRUCT-REACTIVE-RESIDUE: a resource the template created is " &
-        "still pending (resource state " & $v & ") at render time, in " &
-        "the template rooted at " & where & " (resolve async resources " &
-        "before rendering email; an email cannot show a spinner)")
+proc findUnsettledStatus(o: OwnerBase): string =
+  ## Depth-first over `o` and everything it owns: the first async status
+  ## memo produced there that is still unsettled, named, or "".
+  if o == nil:
+    return ""
+  if o of ComputationBase:
+    let m = ComputationBase(o).memoSignal
+    if m != nil and m of MemoSignalState[AsyncStatus]:
+      let v = currentStatus(MemoSignalState[AsyncStatus](m))
+      if v in unsettled:
+        return "status " & $v
+  for child in o.owned:
+    let found = findUnsettledStatus(child)
+    if found.len > 0:
+      return found
+  ""
+
+proc assertNoPendingAsyncValues*(root: OwnerBase; tree: EmailNode) =
+  ## Fails the render when an async value created under `root` — in the
+  ## template body or inside any computation the root owns — has no
+  ## settled answer (status `loading` or `pending`), read or not. Run
+  ## before the root is disposed. Raises `EmailRenderError`
+  ## (E-STRUCT-REACTIVE-RESIDUE) naming the status and the template's
+  ## root element.
+  let found = findUnsettledStatus(root)
+  if found.len > 0:
+    let where =
+      if tree == nil: "unknown location"
+      else: $tree.origin
+    raise newException(EmailRenderError,
+      "E-STRUCT-REACTIVE-RESIDUE: an async value the template created " &
+      "has no settled answer (" & found & ") at render time, in the " &
+      "template rooted at " & where & " (resolve async values before " &
+      "rendering email; an email cannot show a spinner)")
+
+proc assertNoPendingResources*(root: OwnerBase; tree: EmailNode) {.
+    deprecated: "use assertNoPendingAsyncValues".} =
+  ## The former name of `assertNoPendingAsyncValues`, kept so existing
+  ## callers compile.
+  assertNoPendingAsyncValues(root, tree)
 
 proc assertNoPendingReads*(root: OwnerBase; probe: ComputationBase;
                            tree: EmailNode) =

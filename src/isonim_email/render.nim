@@ -20,7 +20,7 @@
 ## Backend-independent: tree building plus pure passes, runs on C and JS.
 
 import std/[strutils, tables]
-import isonim/core/graph
+import isonim/core/[graph, types]
 import ./renderer
 import ./target
 import ./diagnostics
@@ -83,10 +83,12 @@ proc renderAuthoringTree*[T](tpl: EmailTemplate[T]; data: T): EmailNode =
   ## Asserts the residue invariants before disposing the root: no
   ## `data-hk`, no `data-isonim-*`, no `<script>`, no async resource
   ## the template tracked but never resolved, and no pending async
-  ## state (an `AsyncState` signal still `asLoading`, a resource still
-  ## pending) that the template read while it ran, and no resource
-  ## created under the render's root still pending, whether the template
-  ## read it or not. A script, a
+  ## state (an `AsyncState` signal still `asLoading`, an async value
+  ## still loading or pending) that the template read while it ran, and
+  ## no async value created under the render's root without a settled
+  ## answer, whether the template read it or not. A `read` of an async
+  ## value that waits fails the render too, with or without a loading
+  ## boundary above it: an email cannot show a fallback. A script, a
   ## hydration attribute or a pending load can never reach email
   ## output, so this raises even when the full render would otherwise
   ## only collect.
@@ -101,13 +103,25 @@ proc renderAuthoringTree*[T](tpl: EmailTemplate[T]; data: T): EmailNode =
       root = getOwner()
       probe = newAsyncProbe()
       r = newEmailRenderer()
-      runWithAsyncProbe(probe, proc() =
-        tree = tpl(r, data))
+      try:
+        runWithAsyncProbe(probe, proc() =
+          tree = tpl(r, data))
+      except NotReadyError as e:
+        # A `read` that waited with no loading boundary above it: the
+        # value has no answer to put in the email.
+        raise newException(EmailRenderError,
+          "E-STRUCT-REACTIVE-RESIDUE: the template read an async value " &
+          "that has no answer yet (" & e.msg & ") at render time (resolve " &
+          "async values before rendering email; an email cannot show a " &
+          "spinner)")
     )
     assertNoReactiveResidue(tree)
     assertNoPendingAsync(r)
+    # Values the template created first, so they are reported as such
+    # (their own memos read their status, which the read walk would
+    # report as a read of the template's).
+    assertNoPendingAsyncValues(root, tree)
     assertNoPendingReads(root, probe, tree)
-    assertNoPendingResources(root, tree)
   finally:
     # The probe is unlinked and the root disposed on every path: a
     # template that raises mid-render and a guard that raises after it
