@@ -100,6 +100,7 @@ const emailTestSpecs = @[
   "t1_serializer_determinism",
   "t1_conditional_comments",
   "t1_no_hydration_residue",
+  "t1_no_legacy_apis",
   "t1_render_email",
   "t1_source_spans",
   "t1_rule_traceability",
