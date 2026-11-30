@@ -14,11 +14,11 @@
     # .github/sibling-repos entry pins for CI, and the check refuses to
     # evaluate when the two disagree: a pin changes in both places.
     isonim = {
-      url = "github:metacraft-labs/isonim/88ed60bba7bc515ba88b9d678bd7ffcf8ef49ffa";
+      url = "github:metacraft-labs/isonim/0a84e2e92414f0d16dcd86b4a2b13533c762ef3b";
       flake = false;
     };
     nim-everywhere = {
-      url = "github:metacraft-labs/nim-everywhere/95977e85e3aa9f3d8f54ecb42fdc9505ac3d3107";
+      url = "github:metacraft-labs/nim-everywhere/cc97d76aeca9a8dcf36d1324583f4f2dc1d45d32";
       flake = false;
     };
     nim-faststreams = {
