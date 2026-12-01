@@ -54,11 +54,28 @@ proc catalogueRuleIds(path: string): HashSet[string] =
       continue
     result.incl(id)
 
+const ruleMarker = "# rule:"
+
+proc ruleCommentIds(comment: string): seq[string] =
+  ## The rule IDs a stripped full-line `# rule:` comment names, in order
+  ## (comma- or space-separated). Such a line holds rule IDs only: an
+  ## explanation goes on a comment line of its own below it. Any other
+  ## token raises `ValueError`, so prose after the IDs fails loudly
+  ## instead of being read as a claim or silently dropped.
+  doAssert comment.startsWith(ruleMarker)
+  for tok in comment[len(ruleMarker) .. ^1].split({' ', '\t', ','}):
+    let id = tok.strip()
+    if id.len == 0:
+      continue
+    if not isRuleId(id):
+      raise newException(ValueError, "malformed rule ID '" & id & "'")
+    result.add(id)
+
 proc testedRuleIds(dir: string): HashSet[string] =
-  ## Rule IDs named in full-line `# rule:` comments under `tests/`
-  ## (comma- or space-separated lists allowed). Only lines whose stripped
-  ## form *starts* with the marker count, so prose or code mentioning the
-  ## marker mid-line is never mistaken for a rule claim.
+  ## Rule IDs named in full-line `# rule:` comments under `tests/`.
+  ## Only lines whose stripped form *starts* with the marker count, so
+  ## prose or code mentioning the marker mid-line is never mistaken for a
+  ## rule claim.
   result = initHashSet[string]()
   for path in walkDirRec(dir):
     if not path.endsWith(".nim"):
@@ -67,15 +84,13 @@ proc testedRuleIds(dir: string): HashSet[string] =
     for line in lines(path):
       inc lineNo
       let stripped = line.strip()
-      if not stripped.startsWith("# rule:"):
+      if not stripped.startsWith(ruleMarker):
         continue
-      for tok in stripped[len("# rule:") .. ^1].split({' ', '\t', ','}):
-        let id = tok.strip()
-        if id.len == 0:
-          continue
-        doAssert isRuleId(id),
-          path & "(" & $lineNo & "): malformed rule ID '" & id & "'"
-        result.incl(id)
+      try:
+        for id in ruleCommentIds(stripped):
+          result.incl(id)
+      except ValueError as e:
+        raiseAssert(path & "(" & $lineNo & "): " & e.msg)
 
 proc ruleIdsFromFile(path: string): HashSet[string] =
   result = initHashSet[string]()
@@ -90,6 +105,17 @@ proc ruleIdsFromFile(path: string): HashSet[string] =
     result.incl(id)
 
 suite "rule traceability":
+  test "a rule comment names rule IDs and nothing else":
+    check ruleCommentIds("# rule: R-TXT-13") == @["R-TXT-13"]
+    check ruleCommentIds("# rule: R-OL-01, R-LAY-05 R-A11Y-01") ==
+      @["R-OL-01", "R-LAY-05", "R-A11Y-01"]
+    # Prose after the IDs is not a list of more IDs: it is refused, not
+    # skipped, so a claim cannot hide in an explanation.
+    expect ValueError:
+      discard ruleCommentIds("# rule: R-TXT-13 — the parser keeps the title")
+    expect ValueError:
+      discard ruleCommentIds("# rule: R-TXT-13, see below")
+
   test "every catalogue rule is tested or pending":
     # The catalogue ships in this repo: a missing file is a packaging
     # bug and fails loudly here — it is never skipped.
