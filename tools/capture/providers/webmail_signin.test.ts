@@ -2597,6 +2597,18 @@ describe("email-webmail-signin (the command line)", () => {
     readdirSync(browserLog)
       .filter((f) => f.startsWith("args."))
       .map((f) => readFileSync(join(browserLog, f), "utf8").trim().split("\n"));
+  // The browser starts since `before` (a listing of browserLog), in the
+  // order they started. Neither the count of earlier starts nor readdir's
+  // order picks them out: the files are named by the stand-in's pid, and
+  // the directory lists them in an order of its own (by name here), so a
+  // start after the pid counter wraps, or gains a digit, lists ahead of
+  // earlier ones. Each file is written once, as its browser starts.
+  const launchesSince = (before: ReadonlySet<string>): string[][] =>
+    readdirSync(browserLog)
+      .filter((f) => f.startsWith("args.") && !before.has(f))
+      .map((f) => join(browserLog, f))
+      .sort((x, y) => statSync(x).mtimeMs - statSync(y).mtimeMs)
+      .map((f) => readFileSync(f, "utf8").trim().split("\n"));
   const browserEnvs = (): string[] =>
     readdirSync(browserLog)
       .filter((f) => f.startsWith("env."))
@@ -2794,7 +2806,7 @@ describe("email-webmail-signin (the command line)", () => {
       ...c.env,
       PLAYWRIGHT_BROWSERS_PATH: join(scratch, "no-playwright-browsers"),
     };
-    const before = browserArgs().length;
+    const before = new Set(readdirSync(browserLog));
     const r = run(env, "--unsafe-no-sandbox", "--timeout", "10");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /check: the mailbox shows/);
@@ -2805,7 +2817,7 @@ describe("email-webmail-signin (the command line)", () => {
     for (const out of [r.stdout, r.stderr]) assert.ok(!out.includes(SENTINEL));
     // Two browsers, both the webmail browser without automation: the
     // sign-in's at the start URL, then the check's at the inbox URL.
-    const launches = browserArgs().slice(before);
+    const launches = launchesSince(before);
     assert.equal(launches.length, 2);
     assert.equal(launches[0]!.at(-1), GMAIL_SIGNIN.startUrl);
     assert.equal(
