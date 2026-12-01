@@ -89,24 +89,41 @@ interface Run {
 }
 
 // The runner under bash's `time`, so its own CPU use (and its waited-for
-// children's) is measured.
+// children's) is measured. `env` adds to this process's environment; a
+// variable given as `undefined` is removed from the child's.
 function runIn(
   dir: string,
   recipes: string[],
-  env: Record<string, string> = {},
+  env: Record<string, string | undefined> = {},
 ): Run {
   const t0 = Date.now();
-  // Not this test's own node:test context: a recipe's `node --test`
-  // would take it for a parent and run as its child.
   const childEnv: Record<string, string | undefined> = {
     ...process.env,
     ...env,
   };
+  for (const [k, v] of Object.entries(env))
+    if (v === undefined) delete childEnv[k];
+  // Not this test's own node:test context: a recipe's `node --test`
+  // would take it for a parent and run as its child.
   delete childEnv.NODE_TEST_CONTEXT;
+  // stdin is not inherited: Node's default stdio gives the child a Unix
+  // socket, and a non-interactive `bash -c` whose stdin is a socket takes
+  // itself for a shell started by a remote-shell daemon and reads
+  // ~/.bashrc, unless SHLVL says it is nested (unset under a systemd
+  // service, for one). A ~/.bashrc that sets PATH would then run the
+  // runner with the caller's start-up PATH instead of the environment
+  // given here. See "Invoked by remote shell daemon" in
+  // https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html
+  // The runner and its recipes read nothing from stdin.
   const r = spawnSync(
     "bash",
     ["-c", 'TIMEFORMAT="cpu %U %S"; time "$0" "$@"', runRecipes, ...recipes],
-    { cwd: dir, encoding: "utf8", env: childEnv },
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: childEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
   );
   const m = /cpu ([\d.]+) ([\d.]+)\s*$/.exec(r.stderr);
   assert.ok(m !== null, `no timing in:\n${r.stderr}`);
@@ -240,6 +257,27 @@ describe("run-recipes.sh", { skip: process.platform !== "linux" }, () => {
     const log = readFileSync(join(dir, "test-logs", "left.log"), "utf8");
     assert.match(log, new RegExp(`${token}-daemon`));
     assert.deepEqual(tokenProcesses(), []);
+  });
+
+  it("runs a bare `node` recipe on the PATH it was given, whatever ~/.bashrc says", () => {
+    // A home whose ~/.bashrc leaves a mark and replaces PATH, as a
+    // home-manager one does, and no SHLVL, as under a systemd service:
+    // a bash that reads its start-up files loses `node`.
+    const home = join(scratch, "bashrc-home");
+    mkdirSync(home, { recursive: true });
+    const mark = join(home, "bashrc-was-read");
+    writeFileSync(
+      join(home, ".bashrc"),
+      `: > ${JSON.stringify(mark)}\nPATH=${JSON.stringify(join(home, "no-bin"))}\n`,
+    );
+    const dir = project(
+      "bare-node",
+      ["bare:", `    node -e 'process.exit(0)' ${token}-bare`, ""].join("\n"),
+    );
+    const r = runIn(dir, ["bare"], { HOME: home, SHLVL: undefined });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^PASS bare \(\d+ s\)/m);
+    assert.equal(existsSync(mark), false, "bash read ~/.bashrc");
   });
 
   it("refuses a timeout that is not a positive number of seconds", () => {
