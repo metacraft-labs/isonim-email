@@ -189,6 +189,25 @@ const repoRoot = resolve(scriptDir, "..", "..", "..");
 const scratch = mkdtempSync(join(tmpdir(), "hosted-webmail-test-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
+// The loopback servers of every world (the stand-in webmails and the fake
+// Gmail API), each named, from its start until it is stopped. A server
+// left listening keeps this test process alive after its last test, and
+// the run then waits until the runner's file timeout instead of
+// reporting. `world` stops what it started when it fails, a World's
+// `stop` stops the rest, and this hook stops anything still here and
+// fails the file naming it.
+interface Stoppable {
+  stop(): Promise<void>;
+}
+const liveServers = new Map<Stoppable, string>();
+after(async () => {
+  const left = [...liveServers.values()];
+  for (const server of liveServers.keys())
+    await server.stop().catch(() => undefined);
+  liveServers.clear();
+  assert.deepEqual(left, [], "stand-in servers left running after the tests");
+});
+
 const QA = {
   "gmail-workspace": [
     "qa-gmail-1@receiver.invalid",
@@ -433,16 +452,38 @@ async function signInAsAPerson(
   }
 }
 
-// A credentials directory, signed-in profiles and the stand-ins.
-async function world(
+interface WorldOpts {
+  accounts?: Partial<Record<SetId, number>>;
+  signIn?: boolean;
+  // The sets whose profiles a person signs in (default every set):
+  // a test that uses one webmail spends no browser start on the rest.
+  only?: SetId[];
+}
+
+// A credentials directory, signed-in profiles and the stand-ins. Until
+// the World is returned (its `stop` is then the test's to call), a
+// failure — the person's sign-in among them, when the browser cannot
+// start — stops every server started so far before it propagates.
+async function world(name: string, opts: WorldOpts = {}): Promise<World> {
+  const mine: Stoppable[] = [];
+  try {
+    return await buildWorld(name, opts, (server, label) => {
+      mine.push(server);
+      liveServers.set(server, `${name}: ${label}`);
+    });
+  } catch (err) {
+    for (const server of mine.reverse()) {
+      await server.stop();
+      liveServers.delete(server);
+    }
+    throw err;
+  }
+}
+
+async function buildWorld(
   name: string,
-  opts: {
-    accounts?: Partial<Record<SetId, number>>;
-    signIn?: boolean;
-    // The sets whose profiles a person signs in (default every set):
-    // a test that uses one webmail spends no browser start on the rest.
-    only?: SetId[];
-  } = {},
+  opts: WorldOpts,
+  started: (server: Stoppable, label: string) => void,
 ): Promise<World> {
   const dir = join(scratch, name);
   const creds = join(dir, "creds");
@@ -462,7 +503,10 @@ async function world(
     yahoo: new StandinWebmail("yahoo"),
     "outlook-com": new StandinWebmail("outlook-com"),
   } as Record<SetId, StandinWebmail>;
-  for (const w of Object.values(webmails)) await w.start();
+  for (const [set, w] of Object.entries(webmails)) {
+    await w.start();
+    started(w, `the ${set} stand-in`);
+  }
   const route = new Map<string, { webmail: StandinWebmail; account: string }>();
   const allowed: string[] = [];
   for (const set of Object.keys(QA) as SetId[])
@@ -485,6 +529,7 @@ async function world(
   });
   const api = new FakeGmailApi((to) => route.get(to) ?? null);
   const endpoints = await api.start();
+  started(api, "the fake Gmail API");
   const env: Record<string, string | undefined> = {
     ...process.env,
     ISONIM_EMAIL_CREDENTIALS_DIR: creds,
@@ -553,8 +598,12 @@ async function world(
         onDesktop: (d) => argvs.push(d.argv),
       }),
     stop: async () => {
-      for (const w of Object.values(webmails)) await w.stop();
+      for (const w of Object.values(webmails)) {
+        await w.stop();
+        liveServers.delete(w);
+      }
       await api.stop();
+      liveServers.delete(api);
     },
   };
 }
