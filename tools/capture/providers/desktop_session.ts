@@ -161,6 +161,14 @@ export const SESSION_BINARIES = [
   "umount",
   "ln",
 ] as const;
+// Every command a session start resolves on PATH: the session binaries,
+// the parent-death and PID-namespace wrappers, and the shell.
+export const SESSION_COMMANDS = [
+  ...SESSION_BINARIES,
+  "setpriv",
+  "unshare",
+  "sh",
+] as const;
 // The host devices a session sees: the pseudo-devices only, each bound
 // from the host's /dev into the session's own (devScript()).
 export const SESSION_DEVICES = [
@@ -440,8 +448,7 @@ export class DesktopSession {
   ): Promise<DesktopSessionInfo> {
     const t0 = performance.now();
     const host = { ...currentHost(), env: this.env };
-    const names = [...SESSION_BINARIES, "setpriv", "unshare", "sh"];
-    for (const n of names) {
+    for (const n of SESSION_COMMANDS) {
       const p = findExecutable(n, host);
       if (p === null)
         throw new Error(
