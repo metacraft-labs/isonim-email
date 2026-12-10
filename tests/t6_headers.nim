@@ -273,3 +273,120 @@ suite "header encoding and folding":
       filename: "a\"b.txt", mime: "text/plain", bytes: "x")))
     check "Content-Disposition: attachment; filename=\"a\\\"b.txt\"" in part
     check "Content-Type: text/plain; name=\"a\\\"b.txt\"" in part
+
+proc printableWire(folded: string): bool =
+  ## Every byte is printable ASCII or the SPACE of a fold or separator.
+  for c in folded.replace("\r\n ", " "):
+    if c.byte < 32 or c.byte > 126:
+      return false
+  true
+
+suite "header line limits and encoded-word shape":
+  test "a line carrying encoded-words stays within 76 characters":
+    # rule: R-MIME-08
+    # rule: R-MIME-10
+    # Whatever the length of the first encoded-word, the line it lands
+    # on (after `Subject: `) never runs past RFC 2047's 76.
+    for n in 1 .. 90:
+      for s in ["ü" & "x".repeat(n), "ü".repeat(n), "x".repeat(n) & "\t"]:
+        let subj = subjectOf(s)
+        check "=?" in subj
+        check maxLine(subj) <= encodedWordLineLimit
+        check decodeHeaderText(valueOf(subj, "Subject")) == s
+    check encodedWordLineLimit == 76
+
+  test "plain folding keeps every line within 78 characters":
+    # rule: R-MIME-08
+    # `Subject: ` + 30 + SPACE + 39 is 79 characters: one too many, so
+    # the second word folds onto its own line.
+    let value = "a".repeat(30) & " " & "b".repeat(39)
+    check foldHeader("Subject", value) ==
+      "Subject: " & "a".repeat(30) & "\r\n " & "b".repeat(39)
+    # One character shorter fits on one line of exactly 78.
+    let fits = "a".repeat(30) & " " & "b".repeat(38)
+    check foldHeader("Subject", fits) == "Subject: " & fits
+    check ("Subject: " & fits).len == headerFoldLimit
+    # Every word length and line filling: no line over 78, and the
+    # value unfolds back byte for byte.
+    for w in 1 .. 40:
+      var words: seq[string] = @[]
+      for k in 0 ..< 40:
+        words.add("w".repeat(1 + (k * w) mod 23))
+      let folded = foldHeader("Subject", words.join(" "))
+      check maxLine(folded) <= headerFoldLimit
+      check unfold(folded) == "Subject: " & words.join(" ")
+
+  test "encoded-words are at most 75 characters, one per folded line":
+    # rule: R-MIME-10
+    # B-encoded (mostly non-ASCII, including 4-byte characters) and
+    # Q-encoded (mostly ASCII) long values.
+    let japanese = "日本語のテキスト"
+    for s in ["ü".repeat(200), "😀".repeat(60), japanese.repeat(20),
+        "ü " & "word ".repeat(60), "Zoë_" & "=".repeat(150)]:
+      let enc = encodeHeaderText(s)
+      let words = enc.split("\r\n ")
+      check words.len > 1
+      for w in words:
+        check w.startsWith("=?UTF-8?")
+        check w.endsWith("?=")
+        check w.len <= encodedWordLimit
+        # A word carries no raw space: the separators are the folds.
+        check ' ' notin w
+      check decodeHeaderText(enc) == s
+      check maxLine(foldHeader("Subject", enc)) <= encodedWordLineLimit
+
+  test "control characters and DEL never reach the wire raw":
+    # rule: R-MIME-10
+    for s in ["a\x7Fb", "bell\x07here", "ü\x7F", "x\x1Fy", "\x7F"]:
+      check headerTextNeedsEncoding(s)
+      for phrase in [false, true]:
+        let enc = encodeHeaderText(s, phrase = phrase)
+        check "=?" in enc
+        check printableWire(enc)
+        check decodeHeaderText(enc) == s
+      check printableWire(subjectOf(s))
+    check not headerTextNeedsEncoding("plain ~ text!")
+
+  test "a q-encoded phrase leaves letters, digits and !*+-/ literal":
+    # rule: R-MIME-10
+    # RFC 2047 §5 rule 3's set travels as itself, so a display name
+    # stays as readable as the rule allows.
+    check encodeHeaderText("Zoë a/b!c*d+e-f", phrase = true) ==
+      "=?UTF-8?Q?Zo=C3=AB_a/b!c*d+e-f?="
+
+  test "mostly-ASCII text is Q-encoded, mostly non-ASCII is B-encoded":
+    # rule: R-MIME-10
+    check encodeHeaderText("Zoëxy") == "=?UTF-8?Q?Zo=C3=ABxy?="
+    check encodeHeaderText("Zoë Smith") == "=?UTF-8?Q?Zo=C3=AB_Smith?="
+    check encodeHeaderText("ÄÖÜ").startsWith("=?UTF-8?B?")
+    check encodeHeaderText("日本語").startsWith("=?UTF-8?B?")
+
+  test "existing folds are kept":
+    # rule: R-MIME-08
+    check foldHeader("X-Note", "a\r\n b") == "X-Note: a\r\n b"
+    check foldHeader("Subject", "=?UTF-8?Q?a?=\r\n =?UTF-8?Q?b?=") ==
+      "Subject: =?UTF-8?Q?a?=\r\n =?UTF-8?Q?b?="
+    check foldHeader("X-Note", "a\r\n\tb c") == "X-Note: a\r\n\tb c"
+
+  test "trailing whitespace never becomes a line of its own":
+    # rule: R-MIME-08
+    for k in 1 .. 40:
+      for tail in [" ", "   ", "\t \t"]:
+        let value = "word ".repeat(k).strip() & tail
+        let folded = foldHeader("X-Note", value)
+        check maxLine(folded) <= headerFoldLimit + tail.len
+        for l in headerLines(folded)[1 .. ^1]:
+          check l.strip().len > 0
+        check unfold(folded) == "X-Note: " & value
+
+  test "a 998-character line is left whole; 999 is split":
+    # rule: R-MIME-08
+    let prefix = "X-Trace: "
+    let exact = "t".repeat(maxHeaderLine - prefix.len)
+    check foldHeader("X-Trace", exact) == prefix & exact
+    let over = exact & "t"
+    let split = foldHeader("X-Trace", over)
+    check headerLines(split).len == 2
+    check maxLine(split) <= maxHeaderLine
+    check split.replace("\r\n ", "") == prefix & over
+    check maxHeaderLine == 998
