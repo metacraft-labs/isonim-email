@@ -22,29 +22,101 @@
 ##   collected (with its source span) and, for a story whose render
 ##   refused it, the error instead of files. No MIME is assembled, and a
 ##   refused story does not stop the others.
+##
+## Which stories: this repository's own by default; built with
+## `-d:isonimEmailStories=<module.nim>`, a consumer's story module's
+## instead (`story_module.nim`: the module's `registerStories()`, and
+## nothing else, as every mode above sees it). `just email-shots-build`
+## builds that driver from `ISONIM_EMAIL_STORIES`, `just email-preview`
+## from `--stories` or the same variable.
 import std/[os, json, times]
 import isonim_email
-import stories/email_stories
-import stories/seed_broken
-import stories/seed_layout
-import stories/seed_primitives
-import stories/seed_leaves
-import stories/seed_buttons
-import stories/seed_table
-import stories/seed_navigation
-import stories/seed_raw
-import stories/seed_backgrounds
-import stories/seed_dark
-import stories/seed_contrast
-import stories/seed_structure
-import stories/seed_media
-import stories/seed_containers
-import stories/seed_data
-import stories/seed_actions
-import stories/seed_markdown
-import stories/seed_reference
-import stories/seed_domain
-import stories/seed_markup
+import story_module
+
+when hasConsumerStories:
+  # A consumer's story module (story_module.nim): its stories only.
+  importConsumerStories()
+
+  proc registerAll() =
+    consumerStories.registerStories()
+
+else:
+  import stories/email_stories
+  import stories/seed_broken
+  import stories/seed_layout
+  import stories/seed_primitives
+  import stories/seed_leaves
+  import stories/seed_buttons
+  import stories/seed_table
+  import stories/seed_navigation
+  import stories/seed_raw
+  import stories/seed_backgrounds
+  import stories/seed_dark
+  import stories/seed_contrast
+  import stories/seed_structure
+  import stories/seed_media
+  import stories/seed_containers
+  import stories/seed_data
+  import stories/seed_actions
+  import stories/seed_markdown
+  import stories/seed_reference
+  import stories/seed_domain
+  import stories/seed_markup
+
+  proc registerAll() =
+    ## This repository's stories: the seed set, and the fixture and
+    ## layout sets under their variables.
+    registerSeedStories()
+    if getEnv("ISONIM_CAPTURE_FIXTURES") == "1":
+      # Tier-3 fixtures: visible to the drivers only under this
+      # variable (set by tests/e2e_dom_assertions.nim), so bare runs,
+      # CI matrices and the t7 story-set pins never see them.
+      registerOverflowStories()
+      registerSanitiserProbeStory()
+      registerBrokenStories()
+      # The contrast fixtures, one failing in each scheme
+      # (tests/stories/seed_contrast.nim).
+      registerContrastFixtures()
+    if getEnv("ISONIM_CAPTURE_LAYOUT") == "1":
+      # The layout reference stories (tests/stories/seed_layout.nim):
+      # iterated on in the capture loop, outside the regression matrix.
+      registerLayoutStories()
+      # The layout primitives' story set (tests/stories/seed_primitives.nim).
+      registerPrimitiveStories()
+      # The content leaves' story set (tests/stories/seed_leaves.nim).
+      registerLeafStories()
+      # The buttons' story set (tests/stories/seed_buttons.nim).
+      registerButtonStories()
+      # The data tables', the navigation and the raw-markup and
+      # targeting story sets (tests/stories/seed_table.nim,
+      # seed_navigation.nim, seed_raw.nim).
+      registerTableStories()
+      registerNavigationStories()
+      registerRawStories()
+      # The background images' and heroes' story set
+      # (tests/stories/seed_backgrounds.nim).
+      registerBackgroundStories()
+      # The dark-mode story set (tests/stories/seed_dark.nim).
+      registerDarkStories()
+      # The content patterns' story sets (tests/stories/seed_structure.nim,
+      # seed_media.nim, seed_containers.nim, seed_data.nim,
+      # seed_actions.nim).
+      registerStructureStories()
+      registerMediaStories()
+      registerContainerStories()
+      registerDataStories()
+      registerActionStories()
+      # The Markdown bodies' story set (tests/stories/seed_markdown.nim)
+      # and the reference emails (examples/reference_set.nim, through
+      # tests/stories/seed_reference.nim).
+      registerMarkdownStories()
+      registerReferenceStories()
+      # The domain view stories (tests/stories/seed_domain.nim: the
+      # invoice email of examples/invoice_summary_email.nim).
+      registerDomainStories()
+      # The Gmail markup stories (tests/stories/seed_markup.nim: two
+      # reference emails with JSON-LD in the head).
+      registerMarkupStories()
 
 # `mime_sha256` uses the library's `sha256Hex`
 # (`src/isonim_email/assets.nim`, re-exported by the umbrella). The
@@ -116,57 +188,7 @@ proc main(): int =
     stderr.writeLine("usage: build-stories [--preview] <outDir> [STORY…]\n" &
       "       build-stories --list")
     return 2
-  registerSeedStories()
-  if getEnv("ISONIM_CAPTURE_FIXTURES") == "1":
-    # Tier-3 fixtures: visible to the drivers only under this
-    # variable (set by tests/e2e_dom_assertions.nim), so bare runs,
-    # CI matrices and the t7 story-set pins never see them.
-    registerOverflowStories()
-    registerSanitiserProbeStory()
-    registerBrokenStories()
-    # The contrast fixtures, one failing in each scheme
-    # (tests/stories/seed_contrast.nim).
-    registerContrastFixtures()
-  if getEnv("ISONIM_CAPTURE_LAYOUT") == "1":
-    # The layout reference stories (tests/stories/seed_layout.nim):
-    # iterated on in the capture loop, outside the regression matrix.
-    registerLayoutStories()
-    # The layout primitives' story set (tests/stories/seed_primitives.nim).
-    registerPrimitiveStories()
-    # The content leaves' story set (tests/stories/seed_leaves.nim).
-    registerLeafStories()
-    # The buttons' story set (tests/stories/seed_buttons.nim).
-    registerButtonStories()
-    # The data tables', the navigation and the raw-markup and
-    # targeting story sets (tests/stories/seed_table.nim,
-    # seed_navigation.nim, seed_raw.nim).
-    registerTableStories()
-    registerNavigationStories()
-    registerRawStories()
-    # The background images' and heroes' story set
-    # (tests/stories/seed_backgrounds.nim).
-    registerBackgroundStories()
-    # The dark-mode story set (tests/stories/seed_dark.nim).
-    registerDarkStories()
-    # The content patterns' story sets (tests/stories/seed_structure.nim,
-    # seed_media.nim, seed_containers.nim, seed_data.nim,
-    # seed_actions.nim).
-    registerStructureStories()
-    registerMediaStories()
-    registerContainerStories()
-    registerDataStories()
-    registerActionStories()
-    # The Markdown bodies' story set (tests/stories/seed_markdown.nim)
-    # and the reference emails (examples/reference_set.nim, through
-    # tests/stories/seed_reference.nim).
-    registerMarkdownStories()
-    registerReferenceStories()
-    # The domain view stories (tests/stories/seed_domain.nim: the
-    # invoice email of examples/invoice_summary_email.nim).
-    registerDomainStories()
-    # The Gmail markup stories (tests/stories/seed_markup.nim: two
-    # reference emails with JSON-LD in the head).
-    registerMarkupStories()
+  registerAll()
   if listOnly:
     var list = newJArray()
     for s in stories():

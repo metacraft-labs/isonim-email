@@ -19,32 +19,108 @@
 ## knows under another backend or family, fails (exit 1).
 import std/[os, sequtils, strutils]
 import isonim_email
-import stories/email_stories
-import stories/seed_broken
-import stories/seed_receipt
-import stories/seed_alert
-import stories/seed_overflow
-import stories/seed_sanitiser_probe
-import stories/seed_layout
-import stories/seed_primitives
-import stories/seed_leaves
-import stories/seed_buttons
-import stories/seed_table
-import stories/seed_backgrounds
-import stories/seed_dark
-import stories/seed_contrast
-import stories/story_kit
-import stories/seed_navigation
-import stories/seed_raw
-import stories/seed_structure
-import stories/seed_media
-import stories/seed_containers
-import stories/seed_data
-import stories/seed_actions
-import stories/seed_markdown
-import stories/seed_reference
-import stories/seed_domain
-import stories/seed_markup
+import ../capture/story_module
+
+when hasConsumerStories:
+  # A consumer's story module (tools/capture/story_module.nim): its
+  # stories and, when it registers them, their trees.
+  importConsumerStories()
+
+  proc registerAll() =
+    consumerStories.registerStories()
+    when declared(consumerStories.registerStoryTrees):
+      consumerStories.registerStoryTrees()
+
+else:
+  import stories/email_stories
+  import stories/seed_broken
+  import stories/seed_receipt
+  import stories/seed_alert
+  import stories/seed_overflow
+  import stories/seed_sanitiser_probe
+  import stories/seed_layout
+  import stories/seed_primitives
+  import stories/seed_leaves
+  import stories/seed_buttons
+  import stories/seed_table
+  import stories/seed_backgrounds
+  import stories/seed_dark
+  import stories/seed_contrast
+  import stories/story_kit
+  import stories/seed_navigation
+  import stories/seed_raw
+  import stories/seed_structure
+  import stories/seed_media
+  import stories/seed_containers
+  import stories/seed_data
+  import stories/seed_actions
+  import stories/seed_markdown
+  import stories/seed_reference
+  import stories/seed_domain
+  import stories/seed_markup
+
+  proc registerAll() =
+    registerSeedStories()
+    registerStoryTree("canary", canaryDoc)
+    registerStoryTree("receipt", proc(): EmailNode = seedReceipt())
+    registerStoryTree("alert", proc(): EmailNode = seedAlert())
+    if getEnv("ISONIM_CAPTURE_FIXTURES") == "1":
+      # Tier-3 fixtures (see build_stories.nim): twins plus the
+      # trees their briefs render from.
+      registerOverflowStories()
+      registerStoryTree("overflowFixed", overflowFixedDoc)
+      registerStoryTree("overflowFluid", overflowFluidDoc)
+      registerSanitiserProbeStory()
+      registerStoryTree("sanitiserProbe", sanitiserProbeDoc)
+      # The broken receipt's brief is the intact receipt's: the break is
+      # in the output only.
+      registerBrokenStories()
+      registerStoryTree("receiptB",
+        proc(): EmailNode = seedReceipt())
+      # The contrast fixtures (tests/stories/seed_contrast.nim).
+      registerContrastFixtures()
+      registerKitTrees(contrastFixtures)
+    if getEnv("ISONIM_CAPTURE_LAYOUT") == "1":
+      # The layout reference stories (see build_stories.nim).
+      registerLayoutStories()
+      registerStoryTree("layoutOneColumn", layoutOneColumnDoc)
+      registerStoryTree("layoutTwoColumns", layoutTwoColumnsDoc)
+      registerStoryTree("layoutThreeColumns", layoutThreeColumnsDoc)
+      registerStoryTree("layoutFourColumns", layoutFourColumnsDoc)
+      registerPrimitiveStories()
+      registerPrimitiveStoryTrees()
+      registerLeafStories()
+      registerLeafStoryTrees()
+      registerButtonStories()
+      registerButtonStoryTrees()
+      registerTableStories()
+      registerTableStoryTrees()
+      registerNavigationStories()
+      registerNavigationStoryTrees()
+      registerRawStories()
+      registerRawStoryTrees()
+      registerBackgroundStories()
+      registerBackgroundStoryTrees()
+      registerDarkStories()
+      registerDarkStoryTrees()
+      registerStructureStories()
+      registerStructureStoryTrees()
+      registerMediaStories()
+      registerMediaStoryTrees()
+      registerContainerStories()
+      registerContainerStoryTrees()
+      registerDataStories()
+      registerDataStoryTrees()
+      registerActionStories()
+      registerActionStoryTrees()
+      registerMarkdownStories()
+      registerMarkdownStoryTrees()
+      registerReferenceStories()
+      registerReferenceStoryTrees()
+      registerDomainStories()
+      registerDomainStoryTrees()
+      registerMarkupStories()
+      registerMarkupStoryTrees()
 
 proc splitMatrix(s: string): seq[string] =
   for part in s.split(','):
@@ -55,69 +131,6 @@ proc splitMatrix(s: string): seq[string] =
 proc defaultViewports(): seq[string] =
   for (name, _) in briefViewports:
     result.add(name)
-
-proc registerAll() =
-  registerSeedStories()
-  registerStoryTree("canary", canaryDoc)
-  registerStoryTree("receipt", proc(): EmailNode = seedReceipt())
-  registerStoryTree("alert", proc(): EmailNode = seedAlert())
-  if getEnv("ISONIM_CAPTURE_FIXTURES") == "1":
-    # Tier-3 fixtures (see build_stories.nim): twins plus the
-    # trees their briefs render from.
-    registerOverflowStories()
-    registerStoryTree("overflowFixed", overflowFixedDoc)
-    registerStoryTree("overflowFluid", overflowFluidDoc)
-    registerSanitiserProbeStory()
-    registerStoryTree("sanitiserProbe", sanitiserProbeDoc)
-    # The broken receipt's brief is the intact receipt's: the break is
-    # in the output only.
-    registerBrokenStories()
-    registerStoryTree("receiptB",
-      proc(): EmailNode = seedReceipt())
-    # The contrast fixtures (tests/stories/seed_contrast.nim).
-    registerContrastFixtures()
-    registerKitTrees(contrastFixtures)
-  if getEnv("ISONIM_CAPTURE_LAYOUT") == "1":
-    # The layout reference stories (see build_stories.nim).
-    registerLayoutStories()
-    registerStoryTree("layoutOneColumn", layoutOneColumnDoc)
-    registerStoryTree("layoutTwoColumns", layoutTwoColumnsDoc)
-    registerStoryTree("layoutThreeColumns", layoutThreeColumnsDoc)
-    registerStoryTree("layoutFourColumns", layoutFourColumnsDoc)
-    registerPrimitiveStories()
-    registerPrimitiveStoryTrees()
-    registerLeafStories()
-    registerLeafStoryTrees()
-    registerButtonStories()
-    registerButtonStoryTrees()
-    registerTableStories()
-    registerTableStoryTrees()
-    registerNavigationStories()
-    registerNavigationStoryTrees()
-    registerRawStories()
-    registerRawStoryTrees()
-    registerBackgroundStories()
-    registerBackgroundStoryTrees()
-    registerDarkStories()
-    registerDarkStoryTrees()
-    registerStructureStories()
-    registerStructureStoryTrees()
-    registerMediaStories()
-    registerMediaStoryTrees()
-    registerContainerStories()
-    registerContainerStoryTrees()
-    registerDataStories()
-    registerDataStoryTrees()
-    registerActionStories()
-    registerActionStoryTrees()
-    registerMarkdownStories()
-    registerMarkdownStoryTrees()
-    registerReferenceStories()
-    registerReferenceStoryTrees()
-    registerDomainStories()
-    registerDomainStoryTrees()
-    registerMarkupStories()
-    registerMarkupStoryTrees()
 
 proc clientMain(args: seq[string]): int =
   ## `--client <backend> <family> <client> <story> <outDir> <viewports>

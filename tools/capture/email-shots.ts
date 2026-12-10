@@ -70,6 +70,11 @@ import {
 } from "./providers/browser_emulation.ts";
 import { DERIVED_ASSETS_DIR } from "./fixture_host.ts";
 import { registeredProviders } from "./providers/registry.ts";
+import {
+  type StoryModule,
+  storyModuleDirs,
+  storyModuleFromEnv,
+} from "./story_module.ts";
 import { installSignalTeardown } from "./providers/services.ts";
 import type { Scheme, StoryMessage, ViewportSpec } from "./providers/types.ts";
 
@@ -209,6 +214,13 @@ options:
                         capture either way, so it renders the same
   --help                 this text
 
+A consumer's stories: with ISONIM_EMAIL_STORIES naming a Nim module that
+registers them (tools/capture/story_module.nim), the drivers default to
+that module's, build/capture/stories-<key>/ (built by \`just
+email-shots-build\` with the variable set), and the runs go to
+build/email-shots/stories-<key>/<run>, where an --affected run finds the
+previous run of the same stories.
+
 not yet served (refused with a reason): --async, --follow, --via inject.
 Each request goes to every available provider that serves its family.
 A provider that is unavailable (a missing tool, an unsupported host) is
@@ -256,6 +268,10 @@ interface Options {
   outDir: string | null;
   driver: string;
   briefDriver: string;
+  /** The consumer's story module (ISONIM_EMAIL_STORIES), or null. */
+  storyModule: StoryModule | null;
+  /** Where the runs go, and where --affected looks for the previous one. */
+  shotsRoot: string;
   affected: boolean;
   full: boolean;
   noCache: boolean;
@@ -286,6 +302,13 @@ function parseViewport(token: string): Viewport {
 
 function parseArgs(argv: string[]): Options {
   const stories: string[] = [];
+  let storyModule: StoryModule | null;
+  try {
+    storyModule = storyModuleFromEnv(process.env, process.cwd());
+  } catch (e) {
+    failUsage(`ISONIM_EMAIL_STORIES: ${(e as Error).message}`);
+  }
+  const consumer = storyModule === null ? null : storyModuleDirs(storyModule);
   const opt: Options = {
     stories,
     backends: [...DEFAULT_BACKENDS],
@@ -298,8 +321,13 @@ function parseArgs(argv: string[]): Options {
     schemesExplicit: false,
     images: ["on"],
     outDir: null,
-    driver: join(repoRoot, "build", "capture", "build-stories"),
-    briefDriver: join(repoRoot, "build", "review", "brief-driver"),
+    driver:
+      consumer?.driver ?? join(repoRoot, "build", "capture", "build-stories"),
+    briefDriver:
+      consumer?.briefDriver ??
+      join(repoRoot, "build", "review", "brief-driver"),
+    storyModule,
+    shotsRoot: consumer?.shotsRoot ?? join(repoRoot, "build", "email-shots"),
     affected: false,
     full: false,
     noCache: false,
@@ -528,13 +556,19 @@ async function main(): Promise<void> {
   const tMain = Date.now();
   const opt = parseArgs(process.argv.slice(2));
 
+  const buildHint =
+    opt.storyModule === null
+      ? "`just email-shots-build`"
+      : "`just email-shots-build` with ISONIM_EMAIL_STORIES set";
   if (!existsSync(opt.driver))
-    fail(
-      `story driver not found at ${opt.driver} — run \`just email-shots-build\` first`,
-    );
+    fail(`story driver not found at ${opt.driver} — run ${buildHint} first`);
   if (!existsSync(opt.briefDriver))
     fail(
-      `brief driver not found at ${opt.briefDriver} — run \`just email-shots-build\` first`,
+      `brief driver not found at ${opt.briefDriver} — run ${buildHint} first`,
+    );
+  if (opt.storyModule !== null)
+    process.stderr.write(
+      `email-shots: the stories of ${opt.storyModule.module}\n`,
     );
 
   const run =
@@ -543,7 +577,7 @@ async function main(): Promise<void> {
     "Z";
   const runDir = opt.outDir
     ? resolve(repoRoot, opt.outDir)
-    : join(repoRoot, "build", "email-shots", run);
+    : join(opt.shotsRoot, run);
   mkdirSync(runDir, { recursive: true });
 
   // Per-step wall times for run.json (recorded, never asserted).
@@ -575,7 +609,7 @@ async function main(): Promise<void> {
   let changed: string[] = [];
   const prev = opt.full
     ? null
-    : discoverPreviousRun(join(repoRoot, "build", "email-shots"), runDir);
+    : discoverPreviousRun(opt.shotsRoot, runDir);
   if (prev === null) {
     fullSelection = true;
   } else {
@@ -890,6 +924,9 @@ async function main(): Promise<void> {
     JSON.stringify(
       {
         run,
+        ...(opt.storyModule === null
+          ? {}
+          : { story_module: opt.storyModule.module }),
         tree_hash: lib.tree_hash,
         commit: lib.commit,
         dirty: lib.dirty,

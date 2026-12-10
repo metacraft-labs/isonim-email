@@ -24,6 +24,17 @@ alias fmt := format
 # sibling-repo sources).
 src-paths := "--path:src --path:tests --path:examples --path:../isonim/src --path:../nim-everywhere/src --path:../nim-faststreams --path:../nim-stew --path:../isonim-docs/src"
 
+# A consumer's story module (tools/capture/story_module.nim): a Nim
+# module of another repository that registers its stories
+# (`registerStories*()`, optionally `registerStoryTrees*()`). Set, the
+# story tools build and show that module's stories instead of this
+# repository's: `email-shots-build` and `email-shots` (drivers in
+# build/capture/stories-<key>/, runs in build/email-shots/stories-<key>/)
+# and `email-preview`. A relative path is taken from the directory `just`
+# was run in, and exported absolute; ISONIM_EMAIL_STORIES_PATH adds
+# import paths (separated like PATH, relative to the module's directory).
+export ISONIM_EMAIL_STORIES := if env_var_or_default("ISONIM_EMAIL_STORIES", "") == "" { "" } else { join(invocation_directory(), env_var_or_default("ISONIM_EMAIL_STORIES", "")) }
+
 # Style checks - applied to every nim invocation in this file.
 nim-flags := "--styleCheck:usages --styleCheck:error"
 
@@ -341,20 +352,29 @@ email-webmail-checklist:
 # already built (`build-stories`, `brief-driver`; the hermetic capture
 # check builds them with Nix, see `test-vm`): they are copied into place
 # and nothing is compiled.
+#
+# With ISONIM_EMAIL_STORIES set (see its definition above), the two
+# drivers are built for that story module instead, into
+# build/capture/stories-<key>/ (tools/capture/story_module.ts), when a
+# source under src/, tools/capture/, tools/review/ or the module's own
+# directory is newer than them; this repository's drivers are left alone.
 email-shots-build: build-tailwind
     @mkdir -p build/capture build/review test-logs
+    @if [ -n "${ISONIM_EMAIL_PREBUILT_DRIVERS:-}" ] || [ -z "${ISONIM_EMAIL_STORIES:-}" ]; then :; else \
+      node tools/capture/story_module.ts build {{nim-flags}} {{src-paths}} {{tailwind-flags}} 2>&1 | tee test-logs/email-shots-build.log; \
+    fi
     @if [ -n "${ISONIM_EMAIL_PREBUILT_DRIVERS:-}" ]; then \
       install -m755 "$ISONIM_EMAIL_PREBUILT_DRIVERS/build-stories" build/capture/build-stories; \
       install -m755 "$ISONIM_EMAIL_PREBUILT_DRIVERS/brief-driver" build/review/brief-driver; \
       echo "build/capture/build-stories, build/review/brief-driver: prebuilt, from $ISONIM_EMAIL_PREBUILT_DRIVERS"; \
     fi
-    @if [ -n "${ISONIM_EMAIL_PREBUILT_DRIVERS:-}" ]; then :; \
+    @if [ -n "${ISONIM_EMAIL_PREBUILT_DRIVERS:-}" ] || [ -n "${ISONIM_EMAIL_STORIES:-}" ]; then :; \
     elif [ -x build/capture/build-stories ] && [ -z "$(find src tools/capture tests/stories examples \( -name '*.nim' -o -name '*.png' -o -name '*.gif' \) -newer build/capture/build-stories 2>/dev/null)" ]; then \
       echo "build/capture/build-stories up to date"; \
     else \
       nim c {{nim-flags}} {{src-paths}} {{tailwind-flags}} --out:build/capture/build-stories --nimcache:build/nimcache-build-stories tools/capture/build_stories.nim 2>&1 | tee test-logs/email-shots-build.log; \
     fi
-    @if [ -n "${ISONIM_EMAIL_PREBUILT_DRIVERS:-}" ]; then :; \
+    @if [ -n "${ISONIM_EMAIL_PREBUILT_DRIVERS:-}" ] || [ -n "${ISONIM_EMAIL_STORIES:-}" ]; then :; \
     elif [ -x build/review/brief-driver ] && [ -z "$(find src tools/review tests/stories examples \( -name '*.nim' -o -name '*.png' -o -name '*.gif' \) -newer build/review/brief-driver 2>/dev/null)" ]; then \
       echo "build/review/brief-driver up to date"; \
     else \
@@ -437,8 +457,12 @@ test-email-editor: email-editor-build
 # binary) and rebuilds it when a file under src/, examples/ or
 # tests/stories/ changes; the open page reloads the preview, or shows the
 # compiler's output and keeps the last good build. Ctrl-C stops it.
+# `--stories MODULE` (or ISONIM_EMAIL_STORIES) previews a consumer's story
+# module instead, and watches its directory too; it runs from the
+# directory `just` was run in, so relative paths are taken from there.
+[no-cd]
 email-preview *args:
-    node tools/preview/server.ts {{args}}
+    node "{{justfile_directory()}}/tools/preview/server.ts" {{args}}
 
 # The review loop's own check (visual design methodology, checklist
 # item 7): does a reviewer notice a missing element? Captures the
