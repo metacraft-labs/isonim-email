@@ -98,13 +98,7 @@ function lint(dir: string, env: Record<string, string> = {}): Run {
   delete childEnv.NODE_TEST_CONTEXT;
   const r = spawnSync(
     "just",
-    [
-      "--justfile",
-      justfile,
-      "--working-directory",
-      dir,
-      "lint-markdown",
-    ],
+    ["--justfile", justfile, "--working-directory", dir, "lint-markdown"],
     {
       encoding: "utf8",
       env: childEnv,
