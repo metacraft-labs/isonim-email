@@ -255,3 +255,133 @@ suite "packed type specs parse":
         "16px/24px/heavy", "16px/24px/50", "16px/24px/1000"]:
       expect StyleError:
         discard parseTypeSpec(bad)
+
+suite "colour syntax edges":
+  # Each check below pins one accepted form or one refusal of the
+  # colour grammar documented on `parseColor`; the conversions are
+  # checked against the CSS Color 4 definitions they implement.
+  test "hex short forms expand each digit, alpha included":
+    # rule: R-CSS-12
+    # `#rgba`'s alpha digit doubles like the others: `f` is fully
+    # opaque, so `#000f` is plain black and `#0008` is 0x88/255.
+    check normaliseColor("#000f") == "#000000"
+    check emitColorDecls("color", "#0008", "#ffffff") ==
+      @[("color", "#777777"), ("color", "rgba(0,0,0,.53)")]
+    check emitColorDecls("color", "#00000088", "#ffffff") ==
+      emitColorDecls("color", "#0008", "#ffffff")
+
+  test "rgb() channels round, and stay within range":
+    # rule: R-CSS-12
+    check normaliseColor("rgb(127.6,0,0)") == "#800000"
+    check normaliseColor("rgb(0,0,127.4)") == "#00007f"
+    check normaliseColor("rgb(255,255,255)") == "#ffffff"
+    check normaliseColor("rgb(100%,50%,0%)") == "#ff8000"
+    for bad in ["rgb(256,0,0)", "rgb(255.6,0,0)", "rgb(-1,0,0)",
+        "rgb(101%,0,0)", "rgb(0,100.5%,0)", "rgb(0,0,-1%)"]:
+      expect StyleError:
+        discard parseColor(bad)
+
+  test "an alpha is a fraction or a percentage within 0..1":
+    # rule: R-CSS-12
+    check parseColor("rgba(0,0,0,50%)").toRgba() == "rgba(0,0,0,.5)"
+    check parseColor("rgba(0,0,0,100%)").a == 1.0
+    check normaliseColor("rgba(0,0,0,100%)") == "#000000"
+    for bad in ["rgba(0,0,0,1.5)", "rgba(0,0,0,150%)", "rgba(0,0,0,-.1)",
+        "hsla(0,100%,50%,2)"]:
+      expect StyleError:
+        discard parseColor(bad)
+
+  test "a function needs its closing parenthesis":
+    # rule: R-CSS-12
+    for bad in ["rgb(10,20,30", "rgba(0,0,0,.5", "hsl(0,100%,50%"]:
+      expect StyleError:
+        discard parseColor(bad)
+
+  test "hsl() hue wraps, saturation and lightness are bounded percentages":
+    # rule: R-CSS-12
+    check normaliseColor("hsl(480,100%,50%)") == normaliseColor(
+      "hsl(120,100%,50%)")
+    check normaliseColor("hsl(480,100%,50%)") == "#00ff00"
+    check normaliseColor("hsl(-120,100%,50%)") == "#0000ff"
+    check normaliseColor("hsl(360,100%,50%)") == "#ff0000"
+    check normaliseColor("hsl(180,100%,50%)") == "#00ffff"
+    check normaliseColor("hsl(0,0%,100%)") == "#ffffff"
+    # hsl() takes exactly three components, hsla() exactly four, and
+    # saturation and lightness are percentages in 0..100%.
+    for bad in ["hsl(0,100%,50%,1)", "hsla(0,100%,50%)", "hsl(0,100,50)",
+        "hsl(0,100%,50)", "hsl(0,150%,50%)", "hsl(0,100%,101%)",
+        "hsl(0,-1%,50%)"]:
+      expect StyleError:
+        discard parseColor(bad)
+
+  test "oklch() takes a bounded lightness, degrees and an alpha":
+    # rule: R-CSS-12
+    check normaliseColor("oklch(0.7 0.1 120deg)") ==
+      normaliseColor("oklch(0.7 0.1 120)")
+    check normaliseColor("oklch(70% 0.1 120)") ==
+      normaliseColor("oklch(0.7 0.1 120)")
+    # The alpha after `/` makes the colour translucent.
+    let half = parseColor("oklch(0 0 0 / 0.5)")
+    check half.a == 0.5
+    check emitColorDecls("color", "oklch(0 0 0 / 50%)", "#ffffff") ==
+      @[("color", "#7f7f7f"), ("color", "rgba(0,0,0,.5)")]
+    for bad in ["oklch(1.5 0 0)", "oklch(101% 0 0)", "oklch(-0.1 0 0)",
+        "oklch(0.5 -0.1 0)", "oklch(0.5 0.1)"]:
+      expect StyleError:
+        discard parseColor(bad)
+    # oklch() has no comma form: the error says how to write it.
+    try:
+      discard parseColor("oklch(0.5, 0.1, 20)")
+      fail()
+    except StyleError as e:
+      check "space-separated" in e.msg
+
+  test "rgbToOklch inverts the oklch() parser":
+    # rule: R-CSS-12
+    # Every colour on a 17-step grid, and every grey, comes back to the
+    # same hex through its OKLCH coordinates.
+    var checked = 0
+    var mismatched: seq[string] = @[]
+    proc roundTrip(c: Rgba) =
+      let (l, ch, h) = rgbToOklch(c)
+      let back = parseColor("oklch(" & $l & " " & $ch & " " & $h & ")")
+      inc checked
+      if back.toHex() != c.toHex():
+        mismatched.add(c.toHex() & " -> " & back.toHex())
+    for r in countup(0, 255, 17):
+      for g in countup(0, 255, 17):
+        for b in countup(0, 255, 17):
+          roundTrip(Rgba(r: r, g: g, b: b, a: 1.0))
+    for v in 0 .. 255:
+      roundTrip(Rgba(r: v, g: v, b: v, a: 1.0))
+    check checked == 16 * 16 * 16 + 256
+    check mismatched.len == 0
+    if mismatched.len > 0:
+      checkpoint mismatched[0 ..< min(5, mismatched.len)].join(", ")
+    # The CSS Color 4 coordinates of sRGB blue: hue in 0..360 degrees.
+    let blue = rgbToOklch(parseColor("#0000ff"))
+    check abs(blue.l - 0.452) < 0.001
+    check abs(blue.c - 0.313) < 0.001
+    check abs(blue.h - 264.052) < 0.01
+
+  test "darkerStep lowers OKLCH lightness by one step":
+    # rule: R-TBL-09
+    for colour in ["#ffffff", "#336699", "#1f6feb", "#e0e0e0"]:
+      let before = rgbToOklch(parseColor(colour)).l
+      let after = rgbToOklch(parseColor(darkerStep(colour))).l
+      check abs((before - after) - colourStep) < 0.01
+    check colourStep == 0.1
+
+  test "invertLightness answers each colour for itself":
+    # rule: R-DRK-04
+    # Colours that differ only in one channel invert differently, in
+    # any order, however often they are asked.
+    let black = invertLightness(parseColor("#000000"))
+    let blue = invertLightness(parseColor("#0000ff"))
+    let green = invertLightness(parseColor("#00ff00"))
+    check black.toHex() == "#ffffff"
+    check blue.toHex() != black.toHex()
+    check green.toHex() != black.toHex()
+    check green.toHex() != blue.toHex()
+    check invertLightness(parseColor("#0000ff")) == blue
+    check invertLightness(parseColor("#000000")) == black
