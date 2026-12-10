@@ -66,6 +66,7 @@ let
       # The reference emails and their images, which the drivers compile in.
       (src + "/examples")
       (src + "/tools/capture/build_stories.nim")
+      (src + "/tools/capture/story_module.nim")
       (src + "/tools/review/brief_driver.nim")
       (src + "/tools/tailwind")
       (src + "/config.nims")

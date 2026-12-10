@@ -567,6 +567,8 @@ lint-nim:
     nim check {{nim-flags}} {{src-paths}} {{tailwind-flags}} src/isonim_email.nim 2>&1 | tee test-logs/lint-nim.log
     nim check {{nim-flags}} {{src-paths}} {{tailwind-flags}} tools/capture/build_stories.nim 2>&1 | tee -a test-logs/lint-nim.log
     nim check {{nim-flags}} {{src-paths}} {{tailwind-flags}} tools/review/brief_driver.nim 2>&1 | tee -a test-logs/lint-nim.log
+    nim check {{nim-flags}} {{src-paths}} {{tailwind-flags}} -d:isonimEmailStories={{justfile_directory()}}/tests/consumer/quillmoor_stories.nim tools/capture/build_stories.nim 2>&1 | tee -a test-logs/lint-nim.log
+    nim check {{nim-flags}} {{src-paths}} {{tailwind-flags}} -d:isonimEmailStories={{justfile_directory()}}/tests/consumer/quillmoor_stories.nim tools/review/brief_driver.nim 2>&1 | tee -a test-logs/lint-nim.log
     nim check {{nim-flags}} {{src-paths}} {{tailwind-flags}} tools/conformance/mjml_conformance.nim 2>&1 | tee -a test-logs/lint-nim.log
     nim check {{nim-flags}} {{src-paths}} {{tailwind-flags}} src/isonim_email/editor_stories.nim 2>&1 | tee -a test-logs/lint-nim.log
     nim check --backend:js {{nim-flags}} {{src-paths}} {{tailwind-flags}} examples/invoice_summary_page.nim 2>&1 | tee -a test-logs/lint-nim.log

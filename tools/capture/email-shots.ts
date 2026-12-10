@@ -607,9 +607,7 @@ async function main(): Promise<void> {
   const lib = libraryInfo();
   let fullSelection = opt.full;
   let changed: string[] = [];
-  const prev = opt.full
-    ? null
-    : discoverPreviousRun(opt.shotsRoot, runDir);
+  const prev = opt.full ? null : discoverPreviousRun(opt.shotsRoot, runDir);
   if (prev === null) {
     fullSelection = true;
   } else {

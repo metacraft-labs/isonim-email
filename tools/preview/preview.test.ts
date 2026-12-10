@@ -3,7 +3,7 @@
 // driver compiled and run by the server, a real file change.
 //
 // The server builds and watches a copy of this checkout's story sources
-// (config.nims, src/, examples/, tests/stories/ and the driver's source,
+// (config.nims, src/, examples/, tests/stories/ and the driver's sources,
 // with the sibling repositories linked beside it), so the reload test can
 // edit a story without touching the files the other test recipes compile
 // at the same time. What the server lists is checked against the story
@@ -159,6 +159,7 @@ before(async () => {
   for (const f of [
     "config.nims",
     join("tools", "capture", "build_stories.nim"),
+    join("tools", "capture", "story_module.nim"),
   ])
     cpSync(join(repoRoot, f), join(root, f));
   for (const s of SIBLINGS)

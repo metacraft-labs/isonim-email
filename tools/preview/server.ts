@@ -46,6 +46,17 @@
 // message declares it supports it (a `color-scheme` meta naming it), to
 // light otherwise.
 //
+// A consumer's stories: with `--stories MODULE` (or ISONIM_EMAIL_STORIES)
+// naming a Nim module of another repository that registers its stories
+// (tools/capture/story_module.nim), the driver is compiled with that
+// module instead of this repository's stories (-d:isonimEmailStories,
+// plus ISONIM_EMAIL_STORIES_PATH's import paths), into
+// build/email-preview/stories-<key>/ unless --out says otherwise, and the
+// module's directory and those paths are watched too. The images such a
+// module publishes to the fixture host are served from the directory its
+// render writes them to (ISONIM_EMAIL_DERIVED_ASSETS). Source links stay
+// limited to files under the root.
+//
 // Bound to 127.0.0.1 only. Nothing is fetched from the network; the page
 // has no third-party dependency.
 
@@ -79,6 +90,13 @@ import {
 } from "../capture/fixture_host.ts";
 import { launchOptions } from "../capture/launch.ts";
 import { resolveDriver } from "../capture/providers/browser_emulation.ts";
+import {
+  type StoryModule,
+  resolveStoryModule,
+  storyModuleFromEnv,
+  storyModuleNimArgs,
+  storyModuleSourceDirs,
+} from "../capture/story_module.ts";
 import {
   TRANSFORMS,
   applyChain,
@@ -144,6 +162,9 @@ export interface PreviewOptions {
   watch: boolean;
   /** Debounce of a burst of changes, ms. */
   debounceMs: number;
+  /** A consumer's story module, built in place of the root's own
+   *  stories; absent or null for the root's. */
+  stories?: StoryModule | null;
   /** Progress lines (default: none). */
   log?: (line: string) => void;
 }
@@ -166,6 +187,7 @@ export function defaultOptions(): PreviewOptions {
     tailwind: true,
     watch: true,
     debounceMs: 250,
+    stories: null,
   };
 }
 
@@ -356,6 +378,7 @@ export async function startPreviewServer(
         "--path:tests",
         "--path:examples",
         `-d:tailwindStylesPathOverride=${o.tailwindMap}`,
+        ...(o.stories == null ? [] : storyModuleNimArgs(o.stories)),
         `--out:${driver}`,
         `--nimcache:${join(out, "nimcache")}`,
         "tools/capture/build_stories.nim",
@@ -442,9 +465,15 @@ export async function startPreviewServer(
   const watchers: FSWatcher[] = [];
   let timer: NodeJS.Timeout | null = null;
   if (o.watch) {
-    for (const d of ["src", "examples", join("tests", "stories")]) {
-      const dir = join(root, d);
+    const dirs = [
+      ...["src", "examples", join("tests", "stories")].map((d) =>
+        join(root, d),
+      ),
+      ...(o.stories == null ? [] : storyModuleSourceDirs(o.stories)),
+    ];
+    for (const dir of new Set(dirs)) {
       if (!existsSync(dir)) continue;
+      const d = isInside(dir, root) ? relative(root, dir) : dir;
       watchers.push(
         watch(dir, { recursive: true }, (_event, file) => {
           if (closed) return;
@@ -734,7 +763,7 @@ export async function startPreviewServer(
 
 // --- CLI ----------------------------------------------------------------------
 
-const USAGE = `usage: email-preview [--port N] [--root DIR] [--out DIR] [--no-watch] [--no-tailwind]
+const USAGE = `usage: email-preview [--port N] [--root DIR] [--out DIR] [--stories MODULE] [--no-watch] [--no-tailwind]
 
 Serves the registered stories on http://127.0.0.1:N/ (default 4610; 0 picks
 a free port): a story list, the message in an iframe through the emulation
@@ -742,6 +771,14 @@ transforms, viewport and scheme toggles (forced dark as a Chromium shot), the
 render's diagnostics with links to their source lines, and a reload whenever
 a file under src/, examples/ or tests/stories/ changes. The story driver is
 built into DIR (default build/email-preview), separate from the captures'.
+
+--stories MODULE (default: \$ISONIM_EMAIL_STORIES) previews the stories of
+a consumer's Nim module instead: a module that registers them
+(registerStories, see tools/capture/story_module.nim), relative to the
+current directory; \$ISONIM_EMAIL_STORIES_PATH adds import paths (separated
+like PATH, relative to the module's directory). Its directory is watched
+too, and its driver built into build/email-preview/stories-<key> unless
+--out is given.
 Stop it with Ctrl-C.
 `;
 
@@ -749,6 +786,8 @@ async function main(): Promise<number> {
   const o = defaultOptions();
   o.log = (line) => process.stdout.write(`${line}\n`);
   const args = process.argv.slice(2);
+  let stories: string | null = null;
+  let outGiven = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     const value = (): string => {
@@ -768,6 +807,10 @@ async function main(): Promise<number> {
         break;
       case "--out":
         o.out = resolve(value());
+        outGiven = true;
+        break;
+      case "--stories":
+        stories = value();
         break;
       case "--no-watch":
         o.watch = false;
@@ -783,6 +826,23 @@ async function main(): Promise<number> {
   if (!Number.isInteger(o.port) || o.port < 0 || o.port > 65535) {
     process.stderr.write(`email-preview: bad --port\n`);
     return 2;
+  }
+  try {
+    o.stories =
+      stories === null
+        ? storyModuleFromEnv(process.env, process.cwd())
+        : resolveStoryModule(
+            stories,
+            process.cwd(),
+            process.env.ISONIM_EMAIL_STORIES_PATH ?? "",
+          );
+  } catch (e) {
+    process.stderr.write(`email-preview: ${(e as Error).message}\n`);
+    return 2;
+  }
+  if (o.stories != null) {
+    if (!outGiven) o.out = join(o.out, `stories-${o.stories.key}`);
+    process.stdout.write(`email-preview: the stories of ${o.stories.module}\n`);
   }
   const server = await startPreviewServer(o);
   process.stdout.write(`email-preview: ${server.url}\n`);
