@@ -54,9 +54,10 @@ just t               # alias for test
 
 `just test` builds the shared prerequisites, then runs its seven recipes
 (`test-c`, `test-js`, `test-ts`, `test-hosted`, `test-webmail`,
-`test-desktop`, `test-capture-ci`) at the same time, and `test-c`/`test-js` compile and
-run their files several at a time (`ISONIM_EMAIL_TEST_JOBS` sets how
-many; by default it follows the host's cores and load). Output goes to
+`test-desktop`, `test-capture-ci`) at the same time, and
+`test-c`/`test-js` compile and run their files several at a time
+(`ISONIM_EMAIL_TEST_JOBS` sets how many; by default it follows the
+host's cores and load). Output goes to
 `test-logs/<recipe>.log` and `test-logs/<file>-<c|js>.log`; the terminal
 gets a PASS/FAIL line per recipe (per file when `just test-c` or
 `just test-js` runs alone), then each failure's log, naming the failing
@@ -445,8 +446,9 @@ its inbox-list row (`--clients gmail-list,yahoo-list,outlook-list`, only
 when named) and its body (`gmail-web`, `yahoo-web` and `outlook-web`,
 light, and dark on Outlook.com in a browser whose profile's colour mode
 is dark, its theme checked and its background toggle optional; light
-captures never touch the toggle; there are no mobile-web clients, since a phone cannot be
-imitated without DevTools or a user-agent switch), then deletes it in
+captures never touch the toggle; there are no mobile-web clients,
+since a phone cannot be imitated without DevTools or a user-agent
+switch), then deletes it in
 the UI and from Trash. A failed capture keeps the screen and the
 accessibility tree of the failing step under
 `<run>/hosted-webmail-failures/` (0600), named in its provenance with
