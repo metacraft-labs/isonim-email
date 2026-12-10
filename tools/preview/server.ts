@@ -46,6 +46,13 @@
 // message declares it supports it (a `color-scheme` meta naming it), to
 // light otherwise.
 //
+// A consumer's stories: with `--driver MODULE.nim` (or
+// ISONIM_EMAIL_STORY_DRIVER) the driver is compiled for that module
+// (../capture/story_driver.ts) and serves its stories instead of this
+// repository's; the module's directory and each `--driver-path` (or
+// ISONIM_EMAIL_STORY_PATHS) directory are on the compile's search path,
+// watched like src/, and readable through /source.
+//
 // Bound to 127.0.0.1 only. Nothing is fetched from the network; the page
 // has no third-party dependency.
 
@@ -79,6 +86,15 @@ import {
 } from "../capture/fixture_host.ts";
 import { launchOptions } from "../capture/launch.ts";
 import { resolveDriver } from "../capture/providers/browser_emulation.ts";
+import {
+  BUILTIN,
+  type StoryDriver,
+  StoryDriverError,
+  buildName,
+  driverNimFlags,
+  resolveStoryDriver,
+  takeDriverArgs,
+} from "../capture/story_driver.ts";
 import {
   TRANSFORMS,
   applyChain,
@@ -146,6 +162,9 @@ export interface PreviewOptions {
   debounceMs: number;
   /** Progress lines (default: none). */
   log?: (line: string) => void;
+  /** Whose stories: a consumer's driver module (resolveStoryDriver), or
+   *  this repository's (the default). */
+  storyDriver?: StoryDriver;
 }
 
 export interface PreviewServer {
@@ -291,7 +310,18 @@ export async function startPreviewServer(
   const root = realpathSync(o.root);
   const out = resolve(o.out);
   mkdirSync(out, { recursive: true });
-  const driver = join(out, "driver", "build-stories");
+  const storyDriver = o.storyDriver ?? BUILTIN;
+  // A consumer's driver is built apart from this repository's, so
+  // switching between them does not rebuild either from scratch.
+  const driverDir =
+    storyDriver.module === ""
+      ? join(out, "driver")
+      : join(out, `driver-${buildName(storyDriver)}`);
+  const driver = join(driverDir, "build-stories");
+  // Where /source may read from: the root and the consumer's sources.
+  const sourceRoots = [root, ...storyDriver.paths];
+  const readable = (path: string): boolean =>
+    sourceRoots.some((r) => isInside(path, r));
   const derived = join(out, "derived-assets");
   const assetsDirs = [
     join(root, "tests", "stories", "assets"),
@@ -356,8 +386,9 @@ export async function startPreviewServer(
         "--path:tests",
         "--path:examples",
         `-d:tailwindStylesPathOverride=${o.tailwindMap}`,
+        ...driverNimFlags(storyDriver),
         `--out:${driver}`,
-        `--nimcache:${join(out, "nimcache")}`,
+        `--nimcache:${join(driverDir, "nimcache")}`,
         "tools/capture/build_stories.nim",
       ],
       root,
@@ -442,8 +473,18 @@ export async function startPreviewServer(
   const watchers: FSWatcher[] = [];
   let timer: NodeJS.Timeout | null = null;
   if (o.watch) {
-    for (const d of ["src", "examples", join("tests", "stories")]) {
-      const dir = join(root, d);
+    for (const d of [
+      "src",
+      "examples",
+      join("tests", "stories"),
+      ...storyDriver.paths.filter(
+        (p) =>
+          !["src", "examples", join("tests", "stories")].some((w) =>
+            isInside(p, join(root, w)),
+          ),
+      ),
+    ]) {
+      const dir = resolve(root, d);
       if (!existsSync(dir)) continue;
       watchers.push(
         watch(dir, { recursive: true }, (_event, file) => {
@@ -578,9 +619,11 @@ export async function startPreviewServer(
           diagnostics: s.diagnostics.map((d) => ({
             ...d,
             source:
-              d.file !== "" && isInside(resolve(d.file), root)
-                ? relative(root, resolve(d.file))
-                : "",
+              d.file === "" || !readable(resolve(d.file))
+                ? ""
+                : isInside(resolve(d.file), root)
+                  ? relative(root, resolve(d.file))
+                  : resolve(d.file),
           })),
         });
       }
@@ -645,7 +688,7 @@ export async function startPreviewServer(
         const path = resolve(root, file);
         if (
           file === "" ||
-          !isInside(path, root) ||
+          !readable(path) ||
           !existsSync(path) ||
           !statSync(path).isFile()
         )
@@ -655,7 +698,7 @@ export async function startPreviewServer(
             "text/plain",
             "not a file under the preview's root\n",
           );
-        if (!isInside(realpathSync(path), root))
+        if (!readable(realpathSync(path)))
           return send(
             res,
             404,
@@ -735,6 +778,7 @@ export async function startPreviewServer(
 // --- CLI ----------------------------------------------------------------------
 
 const USAGE = `usage: email-preview [--port N] [--root DIR] [--out DIR] [--no-watch] [--no-tailwind]
+                     [--driver MODULE.nim] [--driver-path DIR]…
 
 Serves the registered stories on http://127.0.0.1:N/ (default 4610; 0 picks
 a free port): a story list, the message in an iframe through the emulation
@@ -742,13 +786,31 @@ transforms, viewport and scheme toggles (forced dark as a Chromium shot), the
 render's diagnostics with links to their source lines, and a reload whenever
 a file under src/, examples/ or tests/stories/ changes. The story driver is
 built into DIR (default build/email-preview), separate from the captures'.
+
+--driver MODULE.nim (default: $ISONIM_EMAIL_STORY_DRIVER) serves a
+consumer's stories instead: the Nim module that registers them
+(registerStories; tools/capture/story_driver.nim), relative to this checkout.
+Its directory and each --driver-path DIR (default:
+$ISONIM_EMAIL_STORY_PATHS) are on the compile's search path and watched.
 Stop it with Ctrl-C.
 `;
 
 async function main(): Promise<number> {
   const o = defaultOptions();
   o.log = (line) => process.stdout.write(`${line}\n`);
-  const args = process.argv.slice(2);
+  let args: string[];
+  try {
+    const taken = takeDriverArgs(process.argv.slice(2));
+    args = taken.rest;
+    o.storyDriver = resolveStoryDriver({
+      driver: taken.driver,
+      paths: taken.paths,
+    });
+  } catch (e) {
+    if (!(e instanceof StoryDriverError)) throw e;
+    process.stderr.write(`email-preview: ${e.message}\n`);
+    return 2;
+  }
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     const value = (): string => {

@@ -69,6 +69,11 @@ import {
   BrowserEmulationProvider,
 } from "./providers/browser_emulation.ts";
 import { DERIVED_ASSETS_DIR } from "./fixture_host.ts";
+import {
+  StoryDriverError,
+  buildStoryDrivers,
+  resolveStoryDriver,
+} from "./story_driver.ts";
 import { registeredProviders } from "./providers/registry.ts";
 import { installSignalTeardown } from "./providers/services.ts";
 import type { Scheme, StoryMessage, ViewportSpec } from "./providers/types.ts";
@@ -188,7 +193,15 @@ options:
                         images blocked (the imagesOff transform after the
                         family's own); on,off captures both
   --out DIR              run directory (default: build/email-shots/<run>)
-  --driver PATH          build-stories binary (default: build/capture/build-stories)
+  --driver PATH          build-stories binary (default: build/capture/build-stories),
+                        or a story driver module (MODULE.nim; default:
+                        $ISONIM_EMAIL_STORY_DRIVER): a Nim module that
+                        registers a consumer's stories and their trees
+                        (tools/capture/story_driver.nim), built with the
+                        brief driver into build/story-drivers/ and
+                        captured instead of this repository's stories
+  --driver-path DIR      a directory on that module's search path
+                        (repeatable; default: $ISONIM_EMAIL_STORY_PATHS)
   --brief-driver PATH    brief-driver binary (default: build/review/brief-driver)
   --affected             capture only what changed since the previous run
                         (stories by MIME hash; families from the per-module
@@ -256,6 +269,13 @@ interface Options {
   outDir: string | null;
   driver: string;
   briefDriver: string;
+  /** `--driver` named a binary / `--brief-driver` was given. */
+  driverExplicit: boolean;
+  briefDriverExplicit: boolean;
+  /** `--driver MODULE.nim` and `--driver-path DIR`: a consumer's story
+   *  driver module and its search paths (story_driver.ts). */
+  storyModule: string | null;
+  storyPaths: string[];
   affected: boolean;
   full: boolean;
   noCache: boolean;
@@ -300,6 +320,10 @@ function parseArgs(argv: string[]): Options {
     outDir: null,
     driver: join(repoRoot, "build", "capture", "build-stories"),
     briefDriver: join(repoRoot, "build", "review", "brief-driver"),
+    driverExplicit: false,
+    briefDriverExplicit: false,
+    storyModule: null,
+    storyPaths: [],
     affected: false,
     full: false,
     noCache: false,
@@ -315,6 +339,7 @@ function parseArgs(argv: string[]): Options {
     "--images",
     "--out",
     "--driver",
+    "--driver-path",
     "--brief-driver",
     "--via",
   ]);
@@ -374,10 +399,18 @@ function parseArgs(argv: string[]): Options {
         opt.outDir = value;
         break;
       case "--driver":
-        opt.driver = resolve(repoRoot, value);
+        if (value.endsWith(".nim")) opt.storyModule = value;
+        else {
+          opt.driver = resolve(repoRoot, value);
+          opt.driverExplicit = true;
+        }
+        break;
+      case "--driver-path":
+        opt.storyPaths.push(value);
         break;
       case "--brief-driver":
         opt.briefDriver = resolve(repoRoot, value);
+        opt.briefDriverExplicit = true;
         break;
       case "--via":
         // Hosted webmail delivers every message (submit). Injection is
@@ -527,6 +560,30 @@ function discoverPreviousRun(
 async function main(): Promise<void> {
   const tMain = Date.now();
   const opt = parseArgs(process.argv.slice(2));
+
+  // A consumer's story driver module (--driver MODULE.nim or
+  // $ISONIM_EMAIL_STORY_DRIVER): its drivers, built for it, replace this
+  // repository's, unless a binary was named.
+  if (opt.storyModule !== null && opt.driverExplicit)
+    failUsage("--driver names either a binary or a MODULE.nim, not both");
+  if (!opt.driverExplicit) {
+    try {
+      const d = resolveStoryDriver({
+        driver: opt.storyModule ?? undefined,
+        paths: opt.storyPaths,
+      });
+      if (d.module !== "") {
+        const bins = buildStoryDrivers(d);
+        opt.driver = bins.buildStories;
+        if (!opt.briefDriverExplicit) opt.briefDriver = bins.briefDriver;
+        process.stdout.write(`email-shots: the stories of ${d.module}\n`);
+      }
+    } catch (e) {
+      if (!(e instanceof StoryDriverError)) throw e;
+      fail(e.message);
+    }
+  } else if (opt.storyPaths.length > 0)
+    failUsage("--driver-path needs --driver MODULE.nim");
 
   if (!existsSync(opt.driver))
     fail(

@@ -41,6 +41,7 @@ const VALUES: Record<string, string> = {
   "--images": "on,off",
   "--out": "build/no-such-run",
   "--driver": missing,
+  "--driver-path": "tests/consumer/src",
   "--brief-driver": missing,
   "--via": "submit",
 };
@@ -48,6 +49,10 @@ const VALUES: Record<string, string> = {
 // Named by the help as not served yet: refused with a reason. (--via
 // is served: submit is accepted, inject refused, below.)
 const REFUSED = new Set(["--async", "--follow"]);
+
+// Accepted, but refused with the binary --driver every run here names:
+// a story driver module's search path needs a module (--driver X.nim).
+const NEEDS_MODULE = new Set(["--driver-path"]);
 
 describe("email-shots --help", () => {
   const help = run(["--help"]);
@@ -66,7 +71,10 @@ describe("email-shots --help", () => {
       const args = value === undefined ? [flag] : [flag, value];
       const r = run([...args, "--driver", missing]);
       assert.doesNotMatch(r.err, /unknown flag/, `${flag}: ${r.err}`);
-      if (REFUSED.has(flag)) {
+      if (NEEDS_MODULE.has(flag)) {
+        assert.equal(r.status, 2, `${flag} without a module: ${r.err}`);
+        assert.match(r.err, /needs --driver MODULE\.nim/, `${flag}: ${r.err}`);
+      } else if (REFUSED.has(flag)) {
         assert.equal(r.status, 2, `${flag} should be refused: ${r.err}`);
         assert.match(r.err, /land|lands/, `${flag}: ${r.err}`);
       } else {
