@@ -39,6 +39,9 @@ just example-page    # the billing page example rendered by IsoNim's web
                      # renderer, saved as static HTML with screenshots
 just email-preview   # every story on http://127.0.0.1:4610/: transforms,
                      # widths, schemes, diagnostics, reload on change
+just build-stories --list # the story driver: --list, --preview OUT or
+                     # OUT [STORY…]; --driver MODULE.nim for a
+                     # consumer's stories (docs/consumer-stories.md)
 just email-editor-build # the IsoNim editor over the reference emails
                      # (examples/editor/), built into build/email-editor/
 just email-editor-serve # that editor on http://127.0.0.1:4620/, rebuilt
@@ -140,6 +143,9 @@ examples/
                                    # reference emails (`nim js` mount)
 tests/
   t1_*.nim, t2_*, t3_*             # unit/golden/invariant tests
+  consumer/                        # a fixture consumer: another
+                                   # repository's templates, images and
+                                   # story driver module
   golden/                          # byte-exact goldens; changed only on
                                    # purpose, the reason recorded in the
                                    # owning test's header
@@ -317,6 +323,24 @@ A repository with its own emails gets its own editor the same way:
    select each story from its sidebar row
    (`[data-story-row="<group>/<name>"]`), and check the page frame
    (`iframe[data-page-project-frame]`) shows the message.
+
+### A consumer's own stories
+
+A repository with its own emails previews and captures them with these
+tools through a story driver module: a Nim module exporting
+`registerStories` (and `registerStoryTrees`, the trees the review briefs
+are written from; `tools/capture/story_driver.nim`). `--driver
+MODULE.nim` (or `ISONIM_EMAIL_STORY_DRIVER`) names it to
+`just build-stories`, `just email-preview` and `just email-shots`, and
+`--driver-path DIR` (or `ISONIM_EMAIL_STORY_PATHS`) puts its sources on
+the search path; the drivers are then compiled with
+`-d:isonimEmailStoryDriver=<module>` into
+`build/story-drivers/<module>-<hash>/` (`tools/capture/story_driver.ts`)
+and serve that module's stories instead of this repository's. Without
+one, nothing changes. `tests/consumer/` is the fixture consumer
+(`lumen_stories.nim`), checked by `tests/t7_consumer_stories.nim` and
+`tools/capture/story_driver.test.ts`; `docs/consumer-stories.md` is the
+guide, images included.
 
 ## Visual iteration recipe (capture loop)
 

@@ -280,7 +280,7 @@ export function takeDriverArgs(args: string[]): {
   const paths: string[] = [];
   const rest: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    const a = args[i];
+    const a = args[i] ?? "";
     if (a === "--driver" || a === "--driver-path") {
       const v = args[++i];
       if (v === undefined) throw new StoryDriverError(`${a} needs a value`);

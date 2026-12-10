@@ -362,8 +362,9 @@ email-shots-build: build-tailwind
     fi
 
 # Backend-A email captures (backend A only, emulation transforms
-# included). A bare run captures what changed (changed-only --affected default);
-# --full captures the whole matrix.
+# included). `--driver MODULE.nim` captures a consumer's stories
+# (docs/consumer-stories.md). A bare run captures what changed
+# (changed-only --affected default); --full captures the whole matrix.
 email-shots *args: email-shots-build
     node tools/capture/email-shots.ts {{args}}
 
@@ -452,8 +453,10 @@ test-email-editor: email-editor-build
 # diagnostics with links to the lines that built what they are about. It
 # compiles the story driver into build/email-preview/ (not the captures'
 # binary) and rebuilds it when a file under src/, examples/ or
-# tests/stories/ changes; the open page reloads the preview, or shows the
-# compiler's output and keeps the last good build. Ctrl-C stops it.
+# tests/stories/ changes; `--driver MODULE.nim` (with `--driver-path
+# DIR`) serves a consumer's stories instead (docs/consumer-stories.md).
+# The open page reloads the preview, or shows the compiler's output and
+# keeps the last good build. Ctrl-C stops it.
 email-preview *args:
     node tools/preview/server.ts {{args}}
 
