@@ -20,7 +20,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, Page } from "playwright-core";
 import { resolveDriver } from "../capture/providers/browser_emulation.ts";
-import { launchOptions } from "../capture/launch.ts";
+import { launchBrowser, launchOptions } from "../capture/launch.ts";
 
 const scriptDir = dirname(new URL(import.meta.url).pathname);
 const repoRoot = resolve(scriptDir, "..", "..");
@@ -61,7 +61,10 @@ export async function launchChromium(): Promise<Browser> {
   const pw = (await import(
     pathToFileURL(join(driver.dir, "index.mjs")).href
   )) as typeof import("playwright-core");
-  return pw.chromium.launch(launchOptions("chromium", false, process.platform));
+  return launchBrowser(
+    (o) => pw.chromium.launch(o),
+    launchOptions("chromium", false, process.platform),
+  );
 }
 
 /** The words of the text a reader gets under `selector`: every text

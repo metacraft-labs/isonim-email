@@ -17,6 +17,7 @@
 // which is also the egress guard proxy, assets_service.ts). Neither is
 // started unless an available provider declares it.
 
+import { markSignalTeardown, runSignalClosers } from "../signal_cleanup.ts";
 import { AssetsService } from "./assets_service.ts";
 import { DovecotService } from "./imap_service.ts";
 import type {
@@ -64,24 +65,28 @@ export function serviceRequirements(
 const live = new Set<RunServices>();
 let teardownInstalled = false;
 
-// Installs the run's SIGINT/SIGTERM handlers: stop every started
+// Installs the run's SIGINT/SIGTERM handlers: close every open browser
+// (launch.ts launchBrowser: Playwright removes its profile, and the
+// browser's temp directory goes with it), then stop every started
 // service (and every one still starting), then exit with the
 // conventional code (130, 143). A second signal exits at once. Called
-// once by the email-shots process before any service starts.
+// once by the email-shots process before any service starts or browser
+// is launched: browsers launched after it leave those signals to it.
 export function installSignalTeardown(): void {
   if (teardownInstalled) return;
   teardownInstalled = true;
+  markSignalTeardown();
   let stopping = false;
   const handle = (signal: NodeJS.Signals, code: number): void => {
     process.on(signal, () => {
       if (stopping) process.exit(code);
       stopping = true;
       process.stderr.write(
-        `email-shots: ${signal}: stopping the local services\n`,
+        `email-shots: ${signal}: closing the browsers and stopping the local services\n`,
       );
-      void Promise.allSettled([...live].map((s) => s.stopAll())).then(() =>
-        process.exit(code),
-      );
+      void runSignalClosers()
+        .then(() => Promise.allSettled([...live].map((s) => s.stopAll())))
+        .then(() => process.exit(code));
     });
   };
   handle("SIGINT", 130);

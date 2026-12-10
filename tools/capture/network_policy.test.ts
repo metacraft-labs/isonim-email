@@ -39,12 +39,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Browser } from "playwright-core";
 import {
   FIXTURE_HOST,
   installCapturePolicy,
   routeDecision,
 } from "./fixture_host.ts";
-import { launchOptions } from "./launch.ts";
+import { launchBrowser, launchOptions } from "./launch.ts";
 
 const scriptDir = dirname(new URL(import.meta.url).pathname);
 const repoRoot = resolve(scriptDir, "..", "..");
@@ -130,7 +131,8 @@ describe("installCapturePolicy in every pinned engine", () => {
       const pw = await import(
         pathToFileURL(join(playwrightCore(), "index.mjs")).href
       );
-      const browser = await pw[engine].launch(
+      const browser = await launchBrowser<Browser>(
+        (o) => pw[engine].launch(o),
         launchOptions(engine, false, process.platform, process.env),
       );
       try {

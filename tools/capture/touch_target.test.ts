@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser } from "playwright-core";
 import { domAssertionsScript, type DomAssertion } from "./dom_assertions.ts";
+import { launchBrowser } from "./launch.ts";
 import { resolveDriver } from "./providers/browser_emulation.ts";
 
 const browsers: Record<string, Browser> = {};
@@ -33,8 +34,8 @@ before(async () => {
   const pw = (await import(
     pathToFileURL(join(driver.dir, "index.mjs")).href
   )) as typeof import("playwright-core");
-  browsers.chromium = await pw.chromium.launch();
-  browsers.webkit = await pw.webkit.launch();
+  browsers.chromium = await launchBrowser((o) => pw.chromium.launch(o));
+  browsers.webkit = await launchBrowser((o) => pw.webkit.launch(o));
 });
 
 after(async () => {

@@ -77,7 +77,7 @@ import {
   resolveFixture,
   firstFrameGif,
 } from "../capture/fixture_host.ts";
-import { launchOptions } from "../capture/launch.ts";
+import { launchBrowser, launchOptions } from "../capture/launch.ts";
 import { resolveDriver } from "../capture/providers/browser_emulation.ts";
 import {
   TRANSFORMS,
@@ -473,7 +473,8 @@ export async function startPreviewServer(
         const pw = (await import(
           pathToFileURL(join(d.dir, "index.mjs")).href
         )) as typeof import("playwright-core");
-        const b = await pw.chromium.launch(
+        const b = await launchBrowser(
+          (o) => pw.chromium.launch(o),
           launchOptions("chromium", true, process.platform),
         );
         if (closed) {

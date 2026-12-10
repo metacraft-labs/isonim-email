@@ -15,7 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser } from "playwright-core";
 import { readPng, type RgbaImage } from "./contact_sheet.ts";
-import { launchOptions } from "./launch.ts";
+import { launchBrowser, launchOptions } from "./launch.ts";
 import {
   contrastRatio,
   measureTextRuns,
@@ -138,10 +138,12 @@ describe("pixel contrast: in the pinned Chromium", () => {
     const pw = (await import(
       pathToFileURL(join(playwrightCore(), "index.mjs")).href
     )) as typeof import("playwright-core");
-    browser = await pw.chromium.launch(
+    browser = await launchBrowser(
+      (o) => pw.chromium.launch(o),
       launchOptions("chromium", false, process.platform),
     );
-    forced = await pw.chromium.launch(
+    forced = await launchBrowser(
+      (o) => pw.chromium.launch(o),
       launchOptions("chromium", true, process.platform),
     );
   });

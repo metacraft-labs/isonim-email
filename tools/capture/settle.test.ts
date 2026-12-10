@@ -21,6 +21,7 @@ import {
   resolveDriver,
 } from "./providers/browser_emulation.ts";
 import { FIXTURE_HOST, installCapturePolicy } from "./fixture_host.ts";
+import { launchBrowser } from "./launch.ts";
 
 // A 1x1 PNG.
 const PNG = Buffer.from(
@@ -36,8 +37,8 @@ before(async () => {
   const pw = (await import(
     pathToFileURL(join(driver.dir, "index.mjs")).href
   )) as typeof import("playwright-core");
-  browsers.chromium = await pw.chromium.launch();
-  browsers.webkit = await pw.webkit.launch();
+  browsers.chromium = await launchBrowser((o) => pw.chromium.launch(o));
+  browsers.webkit = await launchBrowser((o) => pw.webkit.launch(o));
 });
 
 after(async () => {

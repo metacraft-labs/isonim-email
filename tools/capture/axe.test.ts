@@ -16,6 +16,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { launchBrowser } from "./launch.ts";
 import {
   AXE_DISABLED,
   AXE_TAGS,
@@ -158,7 +159,7 @@ describe("axe-core in the captures", () => {
     const pw = (await import(
       pathToFileURL(join(driver.dir, "index.mjs")).href
     )) as typeof import("playwright-core");
-    const browser = await pw.chromium.launch();
+    const browser = await launchBrowser((o) => pw.chromium.launch(o));
     try {
       const page = await browser.newPage();
       await page.setContent(clean);

@@ -32,7 +32,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { DELIBERATELY_MISSING_PREFIX, FIXTURE_HOST } from "../fixture_host.ts";
-import { launchOptions } from "../launch.ts";
+import { launchBrowser, launchOptions } from "../launch.ts";
 import { assetsHandle, splitCaptureToken } from "./assets_service.ts";
 import { resolveDriver } from "./browser_emulation.ts";
 import { imapHandle } from "./imap_service.ts";
@@ -366,7 +366,8 @@ export class SelfhostedWebmailProvider implements CaptureProvider {
       this.pw = pw;
     }
     if (this.browser === null)
-      this.browser = await this.pw.chromium.launch(
+      this.browser = await launchBrowser(
+        (o) => this.pw!.chromium.launch(o),
         launchOptions("chromium", false, process.platform, this.env),
       );
     if (!ctx.cold && this.servers === null)

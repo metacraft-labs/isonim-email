@@ -30,7 +30,7 @@ import {
   textRunsScript,
   type TextRun,
 } from "../pixel_contrast.ts";
-import { launchOptions } from "../launch.ts";
+import { launchBrowser, launchOptions } from "../launch.ts";
 import { DERIVED_ASSETS_DIR, installCapturePolicy } from "../fixture_host.ts";
 import type { AssertionResult } from "./harness.ts";
 import type {
@@ -542,7 +542,10 @@ export class BrowserEmulationProvider implements CaptureProvider {
       // keychain-free, GPU-free Firefox profile).
       const opts = launchOptions(engine, forced, process.platform, this.env);
       try {
-        this.browsers.set(key, await browserType(pw, engine).launch(opts));
+        this.browsers.set(
+          key,
+          await launchBrowser((o) => browserType(pw, engine).launch(o), opts),
+        );
       } catch (err) {
         throw new Error(
           `launching ${engine} (${forced ? "forced" : "plain"}) on ${process.platform} failed: ${err instanceof Error ? err.message : String(err)}`,

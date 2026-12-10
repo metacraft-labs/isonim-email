@@ -28,7 +28,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { applyChain, transformChain } from "./transforms.ts";
-import { launchOptions } from "./launch.ts";
+import { launchBrowser, launchOptions } from "./launch.ts";
 import { resolveDriver } from "./providers/browser_emulation.ts";
 
 type Playwright = typeof import("playwright-core");
@@ -109,7 +109,8 @@ export async function measure(
     .filter((f) => f.endsWith(".html"))
     .sort();
   for (const engine of ENGINES) {
-    const browser = await pw[engine].launch(
+    const browser = await launchBrowser(
+      (o) => pw[engine].launch(o),
       launchOptions(engine, false, process.platform, process.env),
     );
     try {
