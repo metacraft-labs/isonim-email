@@ -39,6 +39,9 @@ just example-page    # the billing page example rendered by IsoNim's web
                      # renderer, saved as static HTML with screenshots
 just email-preview   # every story on http://127.0.0.1:4610/: transforms,
                      # widths, schemes, diagnostics, reload on change
+just email-preview --stories ../app/emails/stories.nim
+                     # the same over another repository's story module
+                     # (ISONIM_EMAIL_STORIES does it for email-shots too)
 just email-editor-build # the IsoNim editor over the reference emails
                      # (examples/editor/), built into build/email-editor/
 just email-editor-serve # that editor on http://127.0.0.1:4620/, rebuilt
@@ -145,6 +148,8 @@ tests/
                                    # owning test's header
   compile_fail/                    # `# expect:` fixtures + runner
   baselines/                       # capture regression baselines
+  consumer/                        # a fixture consumer's story module
+                                   # (ISONIM_EMAIL_STORIES)
 tools/capture/                     # email-shots CLI, emulation transforms,
                                    # cache, contact sheets, regression checks
   providers/                       # capture provider interface, routing,
@@ -317,6 +322,69 @@ A repository with its own emails gets its own editor the same way:
    select each story from its sidebar row
    (`[data-story-row="<group>/<name>"]`), and check the page frame
    (`iframe[data-page-project-frame]`) shows the message.
+
+### A consumer's own stories in the preview and the captures
+
+The story driver (`tools/capture/build_stories.nim`) and the brief
+driver (`tools/review/brief_driver.nim`) register this repository's
+stories by default. Another repository previews and captures its own
+by naming a **story module**: a Nim module that registers its stories.
+
+- `registerStories*()` (required) registers every story with
+  `registerStory` or the `story` template, as for the editor above
+  (fixed, fictional data; each render closure returns `(html, text)`,
+  calls `noteStoryDiagnostics` and raises `StoryError` on an error
+  diagnostic).
+- `registerStoryTrees*()` (optional) registers each story's authoring
+  tree with `registerStoryTree` (`renderAuthoringTree(tpl, data)`): the
+  capture briefs are written from it. Without it the preview, `--list`
+  and the MIME build work, and the brief driver refuses the stories, so
+  `just email-shots` cannot capture them.
+- Images: publish them to the capture fixture host, `https://x.test`,
+  through an asset store whose upload hook also writes each image to
+  the directory `ISONIM_EMAIL_DERIVED_ASSETS` names; the preview server
+  and the capture CLI set it and serve that directory as the fixture
+  host. An image published anywhere else is blocked in the captures.
+
+The drivers compile the module in with `-d:isonimEmailStories=<absolute
+path>` (`tools/capture/story_module.nim`) and then register its stories
+and nothing else, whatever `ISONIM_CAPTURE_LAYOUT` and
+`ISONIM_CAPTURE_FIXTURES` say. The tools pass it for you:
+
+```sh
+# from the consumer's checkout, with ../isonim-email and its siblings beside it
+just --justfile ../isonim-email/Justfile email-preview --stories emails/stories.nim
+ISONIM_EMAIL_STORIES=emails/stories.nim \
+  just --justfile ../isonim-email/Justfile email-shots --full
+../isonim-email/build/capture/stories-<key>/build-stories --list
+```
+
+- `ISONIM_EMAIL_STORIES` names the module; a relative path is taken from
+  the directory `just` runs in. `ISONIM_EMAIL_STORIES_PATH` adds import
+  paths the module needs (its own `src/`, say), separated like `PATH`
+  and relative to the module's directory.
+- `just email-shots-build` (a prerequisite of `just email-shots`)
+  builds the module's two drivers into `build/capture/stories-<key>/`,
+  where `<key>` names the module and its paths, when a source under
+  `src/`, `tools/capture/`, `tools/review/` or the module's directory is
+  newer than them (`tools/capture/story_module.ts`); this repository's
+  drivers are left alone. `just email-shots` then uses them and keeps
+  the runs in `build/email-shots/stories-<key>/`, so an `--affected` run
+  compares with the previous run of the same stories; `run.json` names
+  the module.
+- `just email-preview --stories <module>` (or the variable) builds its
+  driver into `build/email-preview/stories-<key>/` and also watches the
+  module's directory and its paths. The diagnostics of a file outside
+  this checkout show its `file:line` without a source link.
+
+`tests/consumer/` is the fixture consumer: a fictional product's three
+emails (`quillmoor_emails.nim`, written with the public API only), its
+logo, and the story module (`quillmoor_stories.nim`) with both procs and
+its own fixture-host asset store; start a consumer's module from it.
+`tests/t7_consumer_stories.nim` checks the module's registry on C and
+JS, `tests/t7_consumer_driver.nim` the drivers compiled with it, and
+`tools/capture/story_module.test.ts` and `tools/preview/consumer.test.ts`
+the build, a capture and the preview server over it.
 
 ## Visual iteration recipe (capture loop)
 
