@@ -84,6 +84,27 @@ function prefValue(v: string | number | boolean): string {
   return typeof v === "string" ? JSON.stringify(v) : String(v);
 }
 
+// Where an instance's profile lives: in the session's runtime directory,
+// whose path is short whatever the checkout's (desktop_session.ts), not
+// under the session's home, which is under the checkout. Thunderbird
+// creates an account's mail directory (<profile>/ImapMail/<host>) only
+// while that directory's path is at most 255 bytes long, and otherwise
+// fails the account deep in its setup (NS_ERROR_FILE_UNRECOGNIZED_PATH
+// from nsIMsgAccount.incomingServer); under the home of a checkout of
+// about 150 characters it already is longer. A profile path longer than
+// THUNDERBIRD_PROFILE_PATH_MAX fails here instead, up front, naming the
+// limit and the path.
+export const THUNDERBIRD_PROFILE_PATH_MAX = 160;
+
+export function thunderbirdProfileDir(runtimeDir: string): string {
+  const profile = join(runtimeDir, "thunderbird");
+  if (Buffer.byteLength(profile) > THUNDERBIRD_PROFILE_PATH_MAX)
+    throw new Error(
+      `thunderbird: the profile path ${profile} is ${Buffer.byteLength(profile)} bytes long, over the ${THUNDERBIRD_PROFILE_PATH_MAX} bytes that leave room for its account's mail directory within Thunderbird's 255-byte limit`,
+    );
+  return profile;
+}
+
 // The profile's user.js: everything but the account, which is created
 // per capture.
 export function thunderbirdUserJs(c: {
@@ -592,7 +613,7 @@ export class ThunderbirdDriver implements DesktopClientDriver {
     if (bin === null) throw new Error("thunderbird is not on PATH");
     const port = await freePort();
     const proxy = new URL(ctx.assets.baseUrl);
-    const profile = join(session.home, "thunderbird-profile");
+    const profile = thunderbirdProfileDir(session.runtimeDir);
     mkdirSync(profile, { mode: 0o700 });
     writeFileSync(
       join(profile, "user.js"),
