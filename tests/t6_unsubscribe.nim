@@ -276,3 +276,89 @@ suite "unsubscribe URI validation and the one-click endpoint":
         check name.toLowerAscii() != "location"
     # The accepted body is exactly the header value the library emits.
     check oneClickKey & "=" & oneClickValue == listUnsubscribePostValue
+
+suite "unsubscribe URI edges":
+  test "URI syntax: the RFC 3986 characters pass, broken escapes do not":
+    # rule: R-SND-01
+    # `~` is unreserved; `@` and `?` are legal after the authority, so
+    # neither makes the URI carry userinfo.
+    for ok in [
+        "https://example.com/~list/opaque-token-0123456789",
+        "https://example.com/u/a@b/opaque-token-0123456789",
+        "https://example.com?u=a@b&t=opaque-token-0123456789",
+        "https://example.com/u#opaque-token-0123456789",
+        "https://[2001:db8::1]:8443/u/opaque-token-0123456789"]:
+      check uriDiags(ok).len == 0
+    for (bad, why) in [
+        ("https://example.com/u/opaque-token-0123456789%4z", "%XX"),
+        ("https://example.com/u/opaque-token-0123456789%z4", "%XX"),
+        ("https://example.com:/u/opaque-token-0123456789", "port"),
+        ("https://[2001:db8::1]:/u/opaque-token-0123456789", "port"),
+        ("https://[2001:db8::1]x/u/opaque-token-0123456789", "port"),
+        ("https://[2001:db8::1/u/opaque-token-0123456789", "IPv6"),
+        ("https://:443/u/opaque-token-0123456789", "no host"),
+        ("https://u@/opaque-token-0123456789", "userinfo")]:
+      let d = uriDiags(bad)
+      check d.len == 1
+      check d[0].code == codeMimeHeader
+      check why in d[0].message
+
+  test "the length bound is inclusive":
+    # rule: R-SND-01
+    let base = "https://example.com/u/opaque-token-0123456789/"
+    let atLimit = base & "t".repeat(maxUnsubUriLen - base.len)
+    check atLimit.len == maxUnsubUriLen
+    check uriDiags(atLimit).len == 0
+    let d = uriDiags(atLimit & "t")
+    check d.len == 1
+    check "at most" in d[0].message
+
+  test "the opaque token is a run of 16 token characters in the path or query":
+    # rule: R-SND-02
+    # `-` and `_` are token characters; the run may sit in a query
+    # with no path at all.
+    for ok in ["https://example.com/u/abcdefgh_ijklmnop",
+        "https://example.com/u/abcdefgh-ijklmnop",
+        "https://example.com?t=0123456789abcdef",
+        "https://example.com/0123456789abcdef"]:
+      check uriDiags(ok).len == 0
+    # Not a token: a long host name (the URI must identify the
+    # recipient by its path or query), a run broken by `.`, `~` or `%`,
+    # or one character short.
+    for weak in ["https://averyveryverylonghostname/u",
+        "https://averyveryverylonghostname",
+        "https://example.com/u/abcdefgh.ijklmnop",
+        "https://example.com/u/abcdefgh~ijklmnop",
+        "https://example.com/u/abcdefgh%2Dijklmnop",
+        "https://example.com/u/0123456789abcde"]:
+      let d = uriDiags(weak)
+      check d.len == 1
+      check d[0].code == codeMimeUnsubToken
+      check d[0].severity == sevWarning
+    check minUnsubTokenLen == 16
+
+  test "the mailto needs an addr-spec before any query":
+    # rule: R-SND-01
+    check uriDiags(tokenUri, "mailto:unsub@example.com?subject=a@b").len == 0
+    check uriDiags(tokenUri, "MAILTO:unsub@example.com").len == 0
+    for bad in ["mailto:unsub?subject=a@b", "mailto:?to=unsub@example.com"]:
+      let d = uriDiags(tokenUri, bad)
+      check d.len == 1
+      check d[0].code == codeMimeHeader
+      check "addr-spec" in d[0].message
+
+  test "a header break in the Feedback-ID drops it with E-MIME-HEADER":
+    # rule: R-SND-01
+    for bad in ["abc\nBcc: evil@example.com", "abc\r\nBcc: x@example.com",
+        "abc\rdef"]:
+      let (headers, diags) = ownedHeaders(feedbackId = bad,
+        entityRefId = "invoice-12345")
+      check diags.len == 1
+      check diags[0].code == codeMimeHeader
+      check "Feedback-ID" in diags[0].message
+      check countNamed(headers, "Feedback-ID") == 0
+      # The other id is unaffected.
+      check valueOf(headers, "X-Entity-Ref-ID") == "invoice-12345"
+    check hasHeaderInjection("a\nb")
+    check hasHeaderInjection("a\rb")
+    check not hasHeaderInjection("a b")
