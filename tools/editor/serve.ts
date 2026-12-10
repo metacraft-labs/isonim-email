@@ -86,6 +86,8 @@ export async function startEditorServer(
   for (const f of [page, bundle])
     if (!existsSync(f))
       throw new Error(`${f} is missing: run \`just email-editor-build\``);
+  if (o.watch && o.build.length === 0)
+    throw new Error("watching needs a build command (`build`)");
   const say = o.log ?? (() => {});
   const clients = new Set<ServerResponse>();
   const children = new Set<ChildProcess>();
@@ -107,7 +109,7 @@ export async function startEditorServer(
     }
     building = true;
     const [cmd, ...args] = o.build;
-    if (cmd === undefined) throw new Error("no build command");
+    if (cmd === undefined) return; // refused when the server started
     const child = spawn(cmd, args, {
       cwd: o.root,
       stdio: ["ignore", "pipe", "pipe"],
@@ -126,7 +128,9 @@ export async function startEditorServer(
         broadcast(sseEvent("update", `/email_editor.js?build=${generation}`));
       } else {
         say(`email-editor: build failed (exit ${code})\n${log}`);
-        broadcast(sseEvent("error", log.trim().split("\n").slice(-40).join("\n")));
+        broadcast(
+          sseEvent("error", log.trim().split("\n").slice(-40).join("\n")),
+        );
       }
       if (dirty) {
         dirty = false;
@@ -203,7 +207,9 @@ export async function startEditorServer(
           if (timer !== null) clearTimeout(timer);
           timer = setTimeout(() => {
             timer = null;
-            say(`email-editor: ${join(d, String(file ?? ""))} changed, rebuilding`);
+            say(
+              `email-editor: ${join(d, String(file ?? ""))} changed, rebuilding`,
+            );
             build();
           }, o.debounceMs);
         }),

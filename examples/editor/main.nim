@@ -11,7 +11,7 @@
 ##
 ## Besides the editor's own page handle, the bundle installs
 ## `window.__isonimEmailEditor`, read by the headless test
-## (`examples/editor/editor.test.ts`): `stories()` lists the sidebar
+## (`tools/editor/editor.test.ts`): `stories()` lists the sidebar
 ## groups the workspace handed over, `current()` the preview the editor
 ## holds for the selected story (status, story, the HTML and the text
 ## part).

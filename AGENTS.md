@@ -252,7 +252,10 @@ and `../nim-agents`, plus `-d:nimOldCaseObjects`, which its view models
 rely on. The Justfile's `editor-flags` adds them to the editor's
 compiles only, and `email-editor-build` names any checkout that is
 missing. They are not in `.github/sibling-repos`, so CI does not clone
-them and `just test` does not run `just test-email-editor`.
+them and `just test` does not run `just test-email-editor`. The editor
+instance was last verified against the revisions `repro.lock` pins:
+isonim-render-serve `0ad3d9c`, nim-acp `3db29e5`, nim-agent-harbor
+`2917eeb` and nim-agents `f985233`.
 
 `just test-email-editor` builds the bundle, then runs
 `tests/t7_editor_workspace.nim` on C and JS (the workspace through the
@@ -269,13 +272,14 @@ in with the selection kept, a failed rebuild's output sent).
 A repository with its own emails gets its own editor the same way:
 
 1. **Stories.** Register each template with fixed, fictional data in the
-   story registry: `registerStory(Story(name:, group:, description:,
-   render:))`, the render closure returning `(html, text)` and raising
+   story registry with
+   `registerStory(Story(name:, group:, description:, render:))`, the
+   render closure returning `(html, text)` and raising
    `StoryError` on an error diagnostic (call `noteStoryDiagnostics` with
    the render's diagnostics so the editor can show them). One group per
    kind of email gives one sidebar group each. Guard the registration so
-   a rebuilt bundle (the hot swap re-runs the entry point) does not
-   register twice: `registerStory` refuses a duplicate name.
+   building the workspace a second time in the same bundle does not
+   register the stories twice: `registerStory` refuses a duplicate name.
 2. **Workspace.** Build it from the registry:
 
    ```nim
@@ -290,11 +294,14 @@ A repository with its own emails gets its own editor the same way:
    Images published to a real host need nothing more. Images published
    to a host the browser cannot reach need the preview pointed at their
    bytes, as `examples/editor/email_editor_workspace.nim` does.
+
 3. **Mount.** A `nim js` entry point imports `isonim/editor` and
    `isonim/editor/browser` and calls `mountEditor(ws)`; a page loads the
    bundle. Compile it with the library's paths, the four editor sibling
    checkouts and `-d:nimOldCaseObjects` (this repo's `editor-flags`),
-   and the `--out:`/`--nimcache:` pair outside the source tree.
+   and the `--out:`/`--nimcache:` pair outside the source tree. The
+   `window.__isonimEmailEditor` handle in `examples/editor/main.nim`
+   exists for this repository's tests; leave it out of a copy.
 4. **Serve.** Serve the page and the bundle on loopback.
    `tools/editor/serve.ts` here takes the checkout to watch (`root`),
    the build directory (`out`) and the build command (`build`) as
