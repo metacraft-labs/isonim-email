@@ -39,6 +39,12 @@ just example-page    # the billing page example rendered by IsoNim's web
                      # renderer, saved as static HTML with screenshots
 just email-preview   # every story on http://127.0.0.1:4610/: transforms,
                      # widths, schemes, diagnostics, reload on change
+just email-editor-build # the IsoNim editor over the reference emails
+                     # (examples/editor/), built into build/email-editor/
+just email-editor-serve # that editor on http://127.0.0.1:4620/, rebuilt
+                     # and swapped in place on change
+just test-email-editor # the editor's workspace test (C, JS) and its
+                     # Chromium test; not part of `just test`
 just bench           # render, stage, MIME, batch and allocation figures in
                      # bench-results/ (github-action-benchmark format), compared
                      # with bench/baseline.json; recorded, not gated
@@ -130,6 +136,8 @@ examples/
   invoice_summary*.nim             # a domain view on the portable leaves
                                    # (docs/portable-views.md), rendered
                                    # into an email and a web page
+  editor/                          # an IsoNim editor instance over the
+                                   # reference emails (`nim js` mount)
 tests/
   t1_*.nim, t2_*, t3_*             # unit/golden/invariant tests
   golden/                          # byte-exact goldens; changed only on
@@ -147,6 +155,8 @@ tools/test/                        # the concurrent test runners behind
 tools/web/                         # renders an IsoNim web page in the
                                    # pinned Chromium, saved as static HTML
 tools/preview/                     # the preview server (`just email-preview`)
+tools/editor/                      # the editor's server and its Chromium
+                                   # test (`just email-editor-serve`)
 ```
 
 ## Layer rules
@@ -198,6 +208,108 @@ editor's `StoryGroup`s (one per story group, every story a page) and a
 on the Web platform (`emailStoryGroups()`, `emailPreviewHook()`,
 `emailEditorPlatforms`, for `newEditorWorkspace`). It imports only the
 editor's data types, so it builds on the C and JS targets.
+
+### The reference editor instance
+
+`examples/editor/` is a working editor instance over the reference
+emails, and the template for a consumer's own:
+
+- `email_editor_workspace.nim` registers every reference email as a
+  story (group `reference`) and builds the `EditorWorkspace`:
+  `emailStoryGroups()`, a preview hook wrapping `emailPreviewHook()`,
+  `allowedPlatforms = emailEditorPlatforms`, opening on the first story
+  in the page view, read-only (the default permissions: no edit
+  adapter). The stories publish their images to the capture fixture
+  host, so their HTML is what the captures and goldens see; the hook
+  points each image a render published at its bytes (a `data:` URL),
+  because that host only exists inside the capture harness. The
+  intentionally missing image stays missing; the text part is
+  untouched.
+- `main.nim` is the `nim js` entry point: it builds the workspace and
+  calls `mountEditor(ws)`. The bundle carries the library and the
+  stories, so a story renders in the browser when it is selected. It
+  also installs `window.__isonimEmailEditor` (`stories()`, `current()`:
+  the preview the editor holds, its HTML and text part), which the tests
+  read; the text part has no pane of its own in the editor's page view.
+- `index.html` loads the bundle; `just email-editor-build` writes both to
+  `build/email-editor/`.
+
+`just email-editor-serve` runs `tools/editor/serve.ts` on
+`http://127.0.0.1:4620/` (`--port N`, `--no-watch`; loopback only). It
+answers the editor's hot-reload channel (`/__isonim/hmr`): a change
+under `src/` or `examples/` re-runs `just email-editor-build` and sends
+`update` with the new bundle's URL, which the editor loads in place (the
+re-run `mountEditor` swaps the project's data into the running editor,
+so the selected story re-renders and nothing else resets); a failed
+build sends `error` with the compiler's output, which the editor's
+status bar shows, and the last good bundle stays served. The editor's
+chat looks for the agent launcher on `127.0.0.1:8113`; without one it
+stays idle, and nothing else depends on it.
+
+The editor's packages need four more sibling checkouts than the
+library: `../isonim-render-serve`, `../nim-acp`, `../nim-agent-harbor`
+and `../nim-agents`, plus `-d:nimOldCaseObjects`, which its view models
+rely on. The Justfile's `editor-flags` adds them to the editor's
+compiles only, and `email-editor-build` names any checkout that is
+missing. They are not in `.github/sibling-repos`, so CI does not clone
+them and `just test` does not run `just test-email-editor`.
+
+`just test-email-editor` builds the bundle, then runs
+`tests/t7_editor_workspace.nim` on C and JS (the workspace through the
+editor's own view model, `createEditorVM`: every reference email listed
+once in the reference set's order, and each one, selected, previewed as
+the story's own HTML, its published images inlined, with its text part;
+the Web only) and `tools/editor/editor.test.ts` in the pinned Chromium
+(every story selected from the sidebar, its message in the page frame
+with its images drawn, its text part in the preview, a rebuild swapped
+in with the selection kept, a failed rebuild's output sent).
+
+#### Mounting an email editor in another repository
+
+A repository with its own emails gets its own editor the same way:
+
+1. **Stories.** Register each template with fixed, fictional data in the
+   story registry: `registerStory(Story(name:, group:, description:,
+   render:))`, the render closure returning `(html, text)` and raising
+   `StoryError` on an error diagnostic (call `noteStoryDiagnostics` with
+   the render's diagnostics so the editor can show them). One group per
+   kind of email gives one sidebar group each. Guard the registration so
+   a rebuilt bundle (the hot swap re-runs the entry point) does not
+   register twice: `registerStory` refuses a duplicate name.
+2. **Workspace.** Build it from the registry:
+
+   ```nim
+   import isonim/editor/workspace
+   import isonim_email/editor_stories
+   registerMyStories()
+   let ws = newEditorWorkspace("Billing emails", emailStoryGroups(),
+     previewHook = emailPreviewHook(),
+     allowedPlatforms = emailEditorPlatforms)
+   ```
+
+   Images published to a real host need nothing more. Images published
+   to a host the browser cannot reach need the preview pointed at their
+   bytes, as `examples/editor/email_editor_workspace.nim` does.
+3. **Mount.** A `nim js` entry point imports `isonim/editor` and
+   `isonim/editor/browser` and calls `mountEditor(ws)`; a page loads the
+   bundle. Compile it with the library's paths, the four editor sibling
+   checkouts and `-d:nimOldCaseObjects` (this repo's `editor-flags`),
+   and the `--out:`/`--nimcache:` pair outside the source tree.
+4. **Serve.** Serve the page and the bundle on loopback.
+   `tools/editor/serve.ts` here takes the checkout to watch (`root`),
+   the build directory (`out`) and the build command (`build`) as
+   options of `startEditorServer`, so it can serve another repository's
+   bundle (it serves the bundle as `/email_editor.js`); for the hot
+   swap, the server answers `/__isonim/hmr` with server-sent events,
+   `update` carrying the new bundle's URL and `error` the compiler's
+   output.
+5. **Test.** Drive the workspace headless through `createEditorVM(ws)`:
+   for every sidebar item, `setSelectedStory` and read
+   `vm.preview.current.val` (status `ppsRendered`, `documentHtml`,
+   `bodyText`), on C and JS; then load the page in the pinned Chromium,
+   select each story from its sidebar row
+   (`[data-story-row="<group>/<name>"]`), and check the page frame
+   (`iframe[data-page-project-frame]`) shows the message.
 
 ## Visual iteration recipe (capture loop)
 
