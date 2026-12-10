@@ -15,7 +15,7 @@ proc seedAlert*(): EmailNode =
   ## right to left, so a sentence's final full stop shows at its left
   ## end; reviewers rightly read that as wrong text), and one centred
   ## `mailSection` holding an `h1`, one layout table (its `role` left
-  ## for P7 to backfill) and a `mailImage` with `alt` and a px width. Only elements with a lowering: a bare
+  ## for P7 to backfill) whose cell holds a `p` and a `mailImage` with `alt` and a px width. Only elements with a lowering: a bare
   ## `img` is not part of the vocabulary, and an element without a
   ## lowering fails the render.
   let r = EmailRenderer()
@@ -39,8 +39,12 @@ proc seedAlert*(): EmailNode =
   r.setAttribute(table, "align", "center")
   let tr = r.createElement("tr")
   let td = r.createElement("td")
-  r.setTextContent(td, "تسجيل دخول من جهاز جديد.")
+  # The line is a paragraph in the cell, never text straight in the
+  # cell (R-TXT-01).
+  let line = r.createElement("p")
+  r.setTextContent(line, "تسجيل دخول من جهاز جديد.")
   # "Sign-in from a new device."
+  r.appendChild(td, line)
   r.appendChild(tr, td)
   r.appendChild(table, tr)
   r.appendChild(section, table)

@@ -11,7 +11,8 @@ import fixture_images
 proc seedReceipt*(): EmailNode =
   ## A P1-clean receipt: `lang`/`dir`/`title`/`preheader`, and one
   ## centred `mailSection` holding an `h1`, one layout table (its
-  ## `role` left for P7 to backfill) and a `mailImage` with `alt` and a
+  ## `role` left for P7 to backfill) whose cell holds a `p` and a
+  ## `mailImage` with `alt` and a
   ## px width. Only elements with a lowering: an element without one
   ## fails the render.
   let r = EmailRenderer()
@@ -35,7 +36,11 @@ proc seedReceipt*(): EmailNode =
   r.setAttribute(table, "align", "center")
   let tr = r.createElement("tr")
   let td = r.createElement("td")
-  r.setTextContent(td, "Widget: $10.00")
+  # The line is a paragraph in the cell, never text straight in the
+  # cell (R-TXT-01).
+  let line = r.createElement("p")
+  r.setTextContent(line, "Widget: $10.00")
+  r.appendChild(td, line)
   r.appendChild(tr, td)
   r.appendChild(table, tr)
   r.appendChild(section, table)

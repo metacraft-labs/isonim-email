@@ -18,7 +18,10 @@
 ## belong to the static vocabulary check, contrast and sizes to P10.
 ## A `mailButton`, a `mailNavLink` and a `mailSocialItem` must have a
 ## real destination (R-BTN-07), and so must every `a` and every linked
-## image (R-TXT-13). A `mailIf` names exactly one of `mso`
+## image (R-TXT-13). Text written straight into a layout table's cell
+## is `W-A11Y-CELL-TEXT` (R-TXT-01: it belongs in a `p` or a heading
+## inside the cell; a data table's cells and a pattern's expansion are
+## not checked). A `mailIf` names exactly one of `mso`
 ## (a boolean) and `family` (from the families with a selector; R-OL-02,
 ## R-RAW-05, R-RAW-06), and a `mailTable` holds exactly one `table`
 ## (R-TBL-18). The content patterns' own checks are here too: a
@@ -91,6 +94,44 @@ proc holdsText(node: EmailNode): bool =
     if holdsText(c):
       return true
   false
+
+proc isLayoutCell(cell: EmailNode): bool =
+  ## True when `cell` (a `td`/`th`) is a cell of a layout table the
+  ## author wrote: not a data table (inside a `mailTable`, or a `table`
+  ## whose `role` says it is one), not a pattern's own expansion and not
+  ## raw markup.
+  var tableSeen = false
+  var a = cell.parent
+  while a != nil:
+    if a.kind == enElement:
+      if a.expanded or a.tag in ["mailTable", "mailRaw"]:
+        return false
+      if a.tag.toLowerAscii() == "table" and not tableSeen:
+        tableSeen = true
+        let role = a.attrs.getOrDefault("role", "").toLowerAscii()
+        if role notin ["", "presentation", "none"]:
+          return false
+      if a.tag == "mailDocument":
+        break
+    a = a.parent
+  tableSeen
+
+proc checkCellText(node: EmailNode; diags: var seq[EmailDiagnostic]) =
+  ## R-TXT-01: text a reader sees sits in a text element (`p`, a
+  ## heading, a list), never straight in a layout table's cell, where it
+  ## is styled `td` text with no semantics.
+  let cell = node.parent
+  if cell == nil or cell.kind != enElement or
+      cell.tag.toLowerAscii() notin ["td", "th"] or not isLayoutCell(cell):
+    return
+  let text = node.text.strip()
+  let shown =
+    if text.runeLen > 40: $text.toRunes()[0 ..< 40] & "…" else: text
+  diags.add(EmailDiagnostic(severity: sevWarning, code: codeA11yCellText,
+    message: "text \"" & shown & "\" directly in a layout <" & cell.tag &
+      ">: put it in a p or a heading inside the cell (R-TXT-01: text " &
+      "uses real text elements, never styled cell text)",
+    origin: nearestOrigin(cell), rules: @["R-TXT-01"]))
 
 proc rowRtl(node: EmailNode): bool =
   ## True when the row runs right to left before any reversal: its own
@@ -542,6 +583,8 @@ proc validate*(root: EmailNode): seq[EmailDiagnostic] =
           ": wrap it in mailRaw, the audited escape hatch",
         origin: nearestOrigin(node), rules: @[],
       ))
+    if node.kind == enText and node.text.strip().len > 0:
+      checkCellText(node, result)
     if node.kind == enText and validateUtf8(node.text) != -1:
       result.add(EmailDiagnostic(
         severity: sevError, code: codeStructInvalidUtf8,

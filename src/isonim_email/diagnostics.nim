@@ -95,6 +95,11 @@ const
   codeA11yTableCaption* = "E-A11Y-TABLE-CAPTION"
     ## `mailTable` without a `caption` child (R-A11Y-02). Collected
     ## from `passes/a11y.nim`.
+  codeA11yCellText* = "W-A11Y-CELL-TEXT"
+    ## Text written straight into a layout table's `td`/`th` instead of
+    ## a text element (`p`, a heading) inside it (R-TXT-01). A data
+    ## table's cells (`mailTable`) and a pattern's own expansion are not
+    ## checked. Collected from `passes/validate.nim`.
   codeA11yHeadingSkip* = "W-A11Y-HEADING-SKIP"
     ## Heading level skipped, e.g. h1 → h3 (R-TXT-10). Collected
     ## from `passes/a11y.nim`.

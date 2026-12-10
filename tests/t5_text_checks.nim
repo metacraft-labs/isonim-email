@@ -17,6 +17,8 @@
 import std/[strutils, unittest]
 import isonim_email
 from isonim_email/lower/text import noLinkText
+import stories/seed_receipt
+import stories/seed_alert
 
 proc child(r: EmailRenderer; parent: EmailNode; tag: string;
     styles: openArray[(string, string)] = [];
@@ -78,6 +80,70 @@ suite "text elements":
     # Never text written straight into a styled cell.
     check ">Body</td>" notin html
     check ">Text</td>" notin html
+
+  test "test_text_directly_in_a_layout_cell_is_flagged":
+    # rule: R-TXT-01
+    # Text written straight into a layout table's cell is reported by
+    # P1, at that cell.
+    for tag in ["td", "th"]:
+      checkpoint(tag)
+      let r = EmailRenderer()
+      let (doc, s) = newDoc(r)
+      let t = r.child(s, "table")
+      let cell = r.child(r.child(t, "tr"), tag, text = "Widget: $10.00")
+      let diags = validate(doc)
+      check withRule(diags, codeA11yCellText, "R-TXT-01") == 1
+      for d in diags:
+        if d.code == codeA11yCellText:
+          check d.severity == sevWarning
+          check "Widget: $10.00" in d.message
+          check d.origin == cell.origin
+    # The same text in a `p` inside the cell is clean, and so is a
+    # blank text node (indentation) beside it.
+    let r2 = EmailRenderer()
+    let (doc2, s2) = newDoc(r2)
+    let td2 = r2.child(r2.child(r2.child(s2, "table"), "tr"), "td")
+    r2.appendChild(td2, r2.createTextNode("\n  "))
+    discard r2.child(td2, "p", text = "Widget: $10.00")
+    check codeA11yCellText notin codesOf(validate(doc2))
+    # A data table's cells hold their values directly (R-TBL-18).
+    let r3 = EmailRenderer()
+    let (doc3, s3) = newDoc(r3)
+    let t3 = r3.child(r3.child(s3, "mailTable", attrs = [("caption",
+      "Items")]), "table")
+    discard r3.child(r3.child(r3.child(t3, "thead"), "tr"), "th",
+      text = "Item")
+    discard r3.child(r3.child(r3.child(t3, "tbody"), "tr"), "td",
+      text = "Widget")
+    check codeA11yCellText notin codesOf(validate(doc3))
+    # A pattern's own expansion is the library's, not the author's.
+    let r4 = EmailRenderer()
+    let (doc4, s4) = newDoc(r4)
+    let kv = r4.child(s4, "mailKeyValue", attrs = [("caption", "Order")])
+    discard r4.child(kv, "mailKeyValueRow", attrs = [("label", "Total")],
+      text = "$10.00")
+    let res4 = renderTree(doc4)
+    check codeA11yCellText notin codesOf(res4.diagnostics)
+
+  test "test_seed_stories_put_their_text_in_text_elements":
+    # rule: R-TXT-01
+    # The seed stories are P1-clean, and no text of theirs sits
+    # straight in a cell of the rendered message.
+    for (name, story) in [("receipt", seedReceipt()),
+        ("alert", seedAlert())]:
+      checkpoint(name)
+      check validate(story).len == 0
+      let res = renderTree(story)
+      check not hasErrors(res.diagnostics)
+      check codeA11yCellText notin codesOf(res.diagnostics)
+      let html = body(res.html)
+      for line in ["Widget: $10.00", "تسجيل دخول من جهاز جديد."]:
+        if line in html:
+          checkpoint(line)
+          let inParagraph = (line & "</p>") in html
+          let inCell = (line & "</td>") in html
+          check inParagraph
+          check not inCell
 
   test "test_heading_levels_are_not_skipped":
     # rule: R-TXT-10
