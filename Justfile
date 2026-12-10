@@ -388,6 +388,43 @@ example-page-build: build-tailwind
 example-page *args: example-page-build
     node tools/web/static_page.ts {{args}}
 
+# The reference email editor (examples/editor/): an IsoNim editor
+# workspace over the reference emails, mounted with the editor's
+# `mountEditor` and built with `nim js` into build/email-editor/ (the
+# bundle and the page that loads it). The stories render in the browser
+# when one is selected. The editor's packages need four more sibling
+# checkouts than the library (`editor-siblings`, next to this repo like
+# the others; not in .github/sibling-repos) and `nimOldCaseObjects`,
+# which the editor's view models rely on; `editor-flags` adds them to
+# the editor's compiles only.
+editor-siblings := "isonim-render-serve nim-acp nim-agent-harbor nim-agents"
+editor-flags := "--path:../isonim-render-serve/src --path:../nim-acp/src --path:../nim-agent-harbor/src --path:../nim-agents/src --path:../isonim/vendor/db_connector/src -d:nimOldCaseObjects"
+email-editor-build: build-tailwind
+    @missing=""; for r in {{editor-siblings}}; do [ -d "../$r/src" ] || missing="$missing ../$r"; done; \
+      if [ -n "$missing" ]; then echo "email-editor-build: the editor needs these sibling checkouts:$missing" >&2; exit 1; fi
+    @mkdir -p build/email-editor test-logs
+    nim js {{nim-flags}} {{src-paths}} {{editor-flags}} {{tailwind-flags}} --out:build/email-editor/email_editor.js --nimcache:build/nimcache-email-editor examples/editor/main.nim 2>&1 | tee test-logs/email-editor-build.log
+    cp examples/editor/index.html build/email-editor/index.html
+
+# The editor on http://127.0.0.1:4620/ (`--port N`, loopback only;
+# tools/editor/serve.ts): a change under src/ or examples/ rebuilds the
+# bundle and the open editor loads it in place, keeping its selection.
+# Ctrl-C stops it.
+email-editor-serve *args: email-editor-build
+    node tools/editor/serve.ts {{args}}
+
+# The editor's tests: the workspace through the editor's own view model
+# on C and JS (tests/t7_editor_workspace.nim: every reference email
+# listed once, reachable, and previewed as its HTML with its text part),
+# then the built bundle in the pinned Chromium (tools/editor/editor.test.ts:
+# every story selected from the sidebar, its message in the preview frame
+# and its text part in the preview the editor holds).
+test-email-editor: email-editor-build
+    @mkdir -p build/test-bin build/test-bin-js test-logs
+    nim c {{nim-flags}} {{src-paths}} {{editor-flags}} {{tailwind-flags}} --out:build/test-bin/t7_editor_workspace --nimcache:build/nimcache-t7_editor_workspace -r tests/t7_editor_workspace.nim 2>&1 | tee test-logs/t7_editor_workspace-c.log
+    nim js {{nim-flags}} {{src-paths}} {{editor-flags}} {{tailwind-flags}} --out:build/test-bin-js/t7_editor_workspace.js --nimcache:build/nimcache-t7_editor_workspace-js -r tests/t7_editor_workspace.nim 2>&1 | tee test-logs/t7_editor_workspace-js.log
+    {{node-test}} tools/editor/editor.test.ts
+
 # The preview server (tools/preview/server.ts): every registered story
 # (the reference emails and the layout and element sets included) on
 # http://127.0.0.1:4610/ (`--port N`; loopback only), the message in an
@@ -553,6 +590,8 @@ lint-ts:
     node tools/web/static_page.ts --help >/dev/null
     node --input-type=module -e "await import('./tools/preview/server.ts')"
     node tools/preview/server.ts --help >/dev/null
+    node --input-type=module -e "await import('./tools/editor/serve.ts')"
+    node tools/editor/serve.ts --help >/dev/null
 
 lint-nix:
     nixfmt --check flake.nix nix/*.nix
