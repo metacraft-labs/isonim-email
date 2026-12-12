@@ -95,9 +95,10 @@
 // - the state directory (build/email-shots/.desktop/<run>-<instance>/)
 //   and the runtime directory (a short-named private ie-desk-XXXXXX
 //   under $XDG_RUNTIME_DIR or /tmp: Wayland and D-Bus sockets live
-//   there, and a socket path is limited to 108 bytes) carry owner.json
-//   records (owned_state.ts), and every start sweeps what dead runs
-//   left.
+//   there, and a socket path is limited to 108 bytes; so does client
+//   state whose paths must stay short, Thunderbird's profile) carry
+//   owner.json records (owned_state.ts), and every start sweeps what
+//   dead runs left.
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {

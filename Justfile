@@ -618,12 +618,35 @@ lint-ts:
 lint-nix:
     nixfmt --check flake.nix nix/*.nix
 
+# markdownlint-cli2 over exactly the Markdown documents git tracks,
+# under the checker's own rules, failing on any violation. Not a glob
+# over the work tree: that would read the dependency trees direnv links
+# under .direnv/ (and loop on any symlink cycle) and untracked notes,
+# none of which this repository owns. The list comes NUL-separated from
+# `git ls-files`, whose failure fails the recipe, and each path is given
+# with markdownlint-cli2's `:` prefix, so it is read as a literal path,
+# never as a glob or a negation. The checker is required (it is in the
+# dev shell), never skipped.
 lint-markdown:
-    @if command -v markdownlint-cli2 >/dev/null 2>&1; then \
-      markdownlint-cli2 "**/*.md" "#node_modules" "#test-logs" "#build" || true; \
-    else \
-      echo "markdownlint-cli2 not available; skipping (run in nix develop)"; \
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! command -v markdownlint-cli2 >/dev/null 2>&1; then
+      echo "lint-markdown: markdownlint-cli2 is not on PATH (run inside nix develop)" >&2
+      exit 1
     fi
+    inventory="$(mktemp)"
+    trap 'rm -f "$inventory"' EXIT
+    if ! git ls-files -z -- '*.md' > "$inventory"; then
+      echo "lint-markdown: git ls-files failed; cannot list the tracked Markdown" >&2
+      exit 1
+    fi
+    docs=()
+    while IFS= read -r -d '' doc; do docs+=(":$doc"); done < "$inventory"
+    if [ "${#docs[@]}" -eq 0 ]; then
+      echo "lint-markdown: git tracks no Markdown documents here" >&2
+      exit 1
+    fi
+    markdownlint-cli2 "${docs[@]}"
 
 # Format everything.
 format: format-nim format-nix

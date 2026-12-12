@@ -132,7 +132,11 @@ import { processAlive } from "./owned_state.ts";
 import { registeredServices } from "./services.ts";
 import { ClawsDriver } from "./claws_driver.ts";
 import { KMailDriver } from "./kmail_driver.ts";
-import { ThunderbirdDriver } from "./thunderbird_driver.ts";
+import {
+  THUNDERBIRD_PROFILE_PATH_MAX,
+  ThunderbirdDriver,
+  thunderbirdProfileDir,
+} from "./thunderbird_driver.ts";
 import type { Scheme, StoryMessage, ViewportSpec } from "./types.ts";
 
 const scriptDir = dirname(new URL(import.meta.url).pathname);
@@ -1782,6 +1786,75 @@ describe("linux desktop", { skip: process.platform !== "linux" }, () => {
     assert.deepEqual(staleScratch(), []);
   });
 });
+
+// --- A long checkout path. --------------------------------------------
+//
+// The sessions' state lives under the checkout (build/email-shots/
+// .desktop/), so a deep checkout puts it deep too. Thunderbird refuses
+// to create an account's mail directory once that directory's path
+// passes 255 bytes (NS_ERROR_FILE_UNRECOGNIZED_PATH), which a profile
+// under the session's home reaches from a checkout of about 150
+// characters. The provider must work from such a checkout all the same.
+
+describe(
+  "linux desktop from a long checkout path",
+  { skip: process.platform !== "linux" },
+  () => {
+    it("Thunderbird calibrates when the checkout's path is 200 characters long", async () => {
+      // The state root a checkout of 200 characters gives.
+      const top = join(scratch, "checkout-");
+      const checkout = top + "x".repeat(200 - top.length);
+      assert.equal(checkout.length, 200);
+      const stateRoot = join(checkout, "build", "email-shots", ".desktop");
+      const provider = new LinuxDesktopProvider({
+        env,
+        stateRoot,
+        calibrationRoot: join(scratch, "cal-long"),
+        drivers: defaultDrivers().filter((d) => d.clientId === "thunderbird"),
+      });
+      const run = `ld-${process.pid}-long`;
+      const runDir = join(scratch, "runs", run);
+      const { availability, services } = await assessProviders(
+        [provider],
+        { run, runDir },
+        {
+          ...registeredServices(),
+          imap: () => new DovecotService({ stateRoot: mailRoot, env }),
+        },
+      );
+      try {
+        assert.deepEqual(availability.get(provider.id), { state: "ok" });
+        await provider.prepare({
+          run,
+          session: null,
+          runDir,
+          planned: [],
+          assert: false,
+          cold: false,
+          services: services.handlesFor(provider),
+        });
+        const r = await provider.calibrate("thunderbird", true);
+        assert.equal(r.ok, true, r.problems.join("; "));
+      } finally {
+        await provider.dispose();
+        await services.stopAll();
+      }
+      assert.deepEqual(readdirSync(stateRoot), []);
+    });
+
+    it("a Thunderbird profile path over the limit fails up front, naming the limit and the path", () => {
+      const short = thunderbirdProfileDir(socketBase);
+      assert.ok(short.startsWith(socketBase + "/"), short);
+      const long = "/tmp/" + "x".repeat(THUNDERBIRD_PROFILE_PATH_MAX);
+      assert.throws(
+        () => thunderbirdProfileDir(long),
+        (e: Error) =>
+          e.message.includes(String(THUNDERBIRD_PROFILE_PATH_MAX)) &&
+          e.message.includes(join(long, "thunderbird")),
+      );
+    });
+  },
+);
 
 // --- Nothing outlives the run. --------------------------------------
 

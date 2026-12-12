@@ -276,9 +276,10 @@ Afterwards, `just email-webmail-checklist` shows each account's state.
   automated attempt (after the cool-down) signs the profile in again.
 - **1, `NOT LOADED`**: the check reached its bound on the webmail's own
   address without the mailbox and without any signed-out screen (a
-  sign-in page, a challenge): the webmail did not load, usually a loading screen on a busy machine. The
-  session was not judged and nothing is recorded. Run `--check-only`
-  again when the machine is quieter; it is not a reason to sign in.
+  sign-in page, a challenge): the webmail did not load, usually a
+  loading screen on a busy machine. The session was not judged and
+  nothing is recorded. Run `--check-only` again when the machine is
+  quieter; it is not a reason to sign in.
 - **3, `PENDING`**: no account file, or one without a password.
 - **4, `CANNOT RUN`**: no usable browser sandbox, no `guiassert`, no
   webmail browser (outside the dev shell), or the display session would
@@ -427,10 +428,13 @@ Then it checks that nothing is left. It counts, without reading any value:
 - the entries left in the two password-hash lists above.
 
 Any of them, or a file it cannot read, ends the run with exit 8, so a
-hash in the count means the removal failed (it says why):
+hash in the count means the removal failed (it says why; one line,
+wrapped here):
 
 ```text
-SECRET AT REST: yahoo/qa1: the browser profile holds 1 saved login(s) in Login Data, 0 in Login Data For Account and 0 password hash(es) (…/chromium). …
+SECRET AT REST: yahoo/qa1: the browser profile holds 1 saved login(s)
+in Login Data, 0 in Login Data For Account and 0 password hash(es)
+(…/chromium). …
 ```
 
 To clear it:
@@ -534,10 +538,20 @@ only under `ISONIM_CAPTURE_LAYOUT=1` (without it the run stops at
 `unknown story 'receiptTypical' (registered: canary, receipt, alert)`):
 
 ```sh
-ISONIM_CAPTURE_LAYOUT=1 ISONIM_EMAIL_WEBMAIL_VNC=1 just email-shots receiptTypical --backends b --clients outlook-web --viewports desktop --schemes light --no-cache
-ISONIM_CAPTURE_LAYOUT=1 ISONIM_EMAIL_WEBMAIL_VNC=1 just email-shots receiptTypical --backends b --clients outlook-web --viewports desktop --schemes dark --no-cache
-ISONIM_CAPTURE_LAYOUT=1 ISONIM_EMAIL_WEBMAIL_VNC=1 just email-shots receiptTypical --backends b --clients gmail-web --viewports desktop --no-cache
-ISONIM_CAPTURE_LAYOUT=1 ISONIM_EMAIL_WEBMAIL_VNC=1 just email-shots receiptTypical --backends b --clients gmail-list,outlook-list --viewports desktop --no-cache
+ISONIM_CAPTURE_LAYOUT=1 ISONIM_EMAIL_WEBMAIL_VNC=1 \
+  just email-shots receiptTypical \
+  --backends b --clients outlook-web --viewports desktop \
+  --schemes light --no-cache
+ISONIM_CAPTURE_LAYOUT=1 ISONIM_EMAIL_WEBMAIL_VNC=1 \
+  just email-shots receiptTypical \
+  --backends b --clients outlook-web --viewports desktop \
+  --schemes dark --no-cache
+ISONIM_CAPTURE_LAYOUT=1 ISONIM_EMAIL_WEBMAIL_VNC=1 \
+  just email-shots receiptTypical \
+  --backends b --clients gmail-web --viewports desktop --no-cache
+ISONIM_CAPTURE_LAYOUT=1 ISONIM_EMAIL_WEBMAIL_VNC=1 \
+  just email-shots receiptTypical \
+  --backends b --clients gmail-list,outlook-list --viewports desktop --no-cache
 ```
 
 and Yahoo's (`yahoo-web`, `yahoo-list`) once its profile is signed in.
@@ -735,7 +749,8 @@ within 60 s (N looks)`: the cleanup looked for the message where it
   arrived (it was not open) and read each list on until the row showed
   or 60 s passed; Yahoo draws a reloaded list's rows with their senders
   first and their subjects a moment later, so a short wait there is
-  normal. The `search` looks show what each list read. A removal's `via` says how it went:
+  normal. The `search` looks show what each list read. A removal's
+  `via` says how it went:
   `trash` (deleted, then deleted again from Trash / Deleted Items. In
   Gmail the second delete is made from the `in:trash` search list: the
   message's row check box, then the toolbar's "Delete forever". It is
