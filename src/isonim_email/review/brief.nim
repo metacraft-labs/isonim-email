@@ -71,6 +71,11 @@ proc hasStoryTree*(name: string): bool =
   ## True when `name` has a registered tree builder.
   name in storyTrees
 
+proc storyHasTree*(story: Story): bool =
+  ## True when the briefs of `story` have a tree to be written from: a
+  ## registered one, or the story's own (the `story` template's).
+  story.name in storyTrees or story.tree != nil
+
 # ----------------------------------------------------------------------------
 # Capture-matrix mirror (duplicate by design)
 # ----------------------------------------------------------------------------
@@ -1108,14 +1113,21 @@ proc renderedTree(story: Story): tuple[doc: EmailNode;
   ## validate → P5 → P7, plus its dark palette: under `designed` the
   ## dark values P5 gives it (its own and the tokens'), otherwise the
   ## pre-pass `@dark:` snapshot.
-  if story.name notin storyTrees:
+  # A registered tree wins; a `story`-template story brings its own.
+  var build: StoryTreeProc
+  var mode = dmAccommodate
+  if story.name in storyTrees:
+    build = storyTrees[story.name]
+    mode = storyDarkModes.getOrDefault(story.name, dmAccommodate)
+  elif story.tree != nil:
+    build = story.tree
+    mode = story.treeDarkMode
+  else:
     raise newException(BriefError, "story '" & story.name &
       "' has no registered tree builder" &
       " — register one with registerStoryTree")
-  let build = storyTrees[story.name]
   let doc = build()
   var dark = darkOverrides(doc)
-  let mode = storyDarkModes.getOrDefault(story.name, dmAccommodate)
   let found = validate(doc)
   if hasErrors(found):
     raise newException(BriefError, "story '" & story.name &

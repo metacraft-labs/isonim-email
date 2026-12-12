@@ -53,6 +53,10 @@ type
   StoryRenderProc* = proc(): StoryHtml {.closure.}
     ## Template proc + fixed data, fused (see the module comment).
 
+  StoryTreeBuild* = proc(): EmailNode {.closure.}
+    ## A fresh semantic tree of the story (the review briefs are written
+    ## from it); `nil` when the story names none.
+
   Story* = object
     ## A registered story: `name` is the registry key (later
     ## `group/variant`, e.g. `invoiceReady/typical`); `group` is the
@@ -61,6 +65,12 @@ type
     group*: string
     description*: string
     render*: StoryRenderProc
+    tree*: StoryTreeBuild
+      ## The story's tree for its review briefs: set by the `story`
+      ## template (the template run on the fixture data), else `nil` and
+      ## registered apart with `registerStoryTree`.
+    treeDarkMode*: DarkModeStrategy
+      ## The dark mode `tree` renders under (the story's target's).
 
   StoryEntry* = Story
     ## What the `stories` iterator yields.
@@ -131,8 +141,10 @@ proc templateStory*[T](name: string; tpl: EmailTemplate[T]; data: T;
     let res = renderEmail(tpl, data, target = target, profile = profile)
     noteStoryDiagnostics(res.diagnostics)
     (res.html, res.text)
+  let tree = proc(): EmailNode {.closure.} =
+    renderAuthoringTree(tpl, data)
   Story(name: name, group: groupOf(name), description: "",
-    render: render)
+    render: render, tree: tree, treeDarkMode: target.darkMode)
 
 template story*(name: static string; tpl: typed; data: typed) =
   ## Registers the template `tpl` with its fixture `data` under `name`

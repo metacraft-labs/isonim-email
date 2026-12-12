@@ -18,8 +18,9 @@
 ## - `proc registerStoryTrees*()` (optional): registers, with
 ##   `registerStoryTree`, the semantic tree each story renders from. The
 ##   review briefs of `just email-shots` are written from these trees,
-##   so a capture run needs one per captured story; the preview server
-##   and `build-stories` do not.
+##   so a capture run needs one per captured story (a story registered
+##   with the `story` template brings its own: its template run on its
+##   data); the preview server and `build-stories` do not.
 ##
 ## `tests/consumer/` is a fixture consumer laid out as another
 ## repository would be.

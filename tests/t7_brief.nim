@@ -437,3 +437,47 @@ suite "review brief: Markdown bodies":
     # A body without a list declares nothing of the kind.
     check webkitListMarkers notin expectedBlock(getStory("canary"), "apple",
       "mobile", "light")
+
+proc briefedTpl(r: EmailRenderer; name: string): EmailNode =
+  ui(r):
+    mailDocument(lang = "en", title = "Briefed"):
+      mailSection:
+        h1: text "Hello, " & name
+        p: text "A story registered with the story template."
+        mailButton(href = "https://example.com/start"): text "Get started"
+
+suite "review brief: a story template's own tree":
+  test "test_story_template_stories_brief_without_a_registered_tree":
+    # A story registered with `story` carries its template and data as
+    # its tree, so its briefs need no `registerStoryTree`.
+    story("briefed/typical", briefedTpl, "Ada")
+    let s = getStory("briefed/typical")
+    check s.tree != nil
+    check not hasStoryTree("briefed/typical")
+    check storyHasTree(s)
+    let b = expectedBlock(s, "apple", "desktop", "light")
+    check b.startsWith("### Expected: briefed/typical — apple")
+    check "Heading \"Hello, Ada\"" in b
+    check "Button \"Get started\"" in b
+
+  test "test_story_template_tree_carries_the_story_dark_mode":
+    story("briefed/designed", briefedTpl, "Grace"):
+      target.darkMode = dmDesigned
+    check getStory("briefed/designed").treeDarkMode == dmDesigned
+    check getStory("briefed/typical").treeDarkMode == dmAccommodate
+
+  test "test_registered_tree_wins_over_the_story_template_tree":
+    registerStoryTree("briefed/typical",
+      proc(): EmailNode = briefedTpl(EmailRenderer(), "Registered"))
+    let b = expectedBlock(getStory("briefed/typical"), "apple", "desktop",
+      "light")
+    check "Heading \"Hello, Registered\"" in b
+    check "Hello, Ada" notin b
+
+  test "test_story_without_any_tree_is_refused":
+    registerStory(Story(name: "briefed/treeless", group: "briefed",
+      render: proc(): StoryHtml = ("<!doctype html>", "text")))
+    check not storyHasTree(getStory("briefed/treeless"))
+    expect BriefError:
+      discard expectedBlock(getStory("briefed/treeless"), "apple",
+        "desktop", "light")

@@ -23,7 +23,9 @@ A story driver module is a Nim module that exports:
 - `proc registerStoryTrees*()` (optional): registers, with
   `registerStoryTree(name, build)`, the semantic tree each story renders
   from. `just email-shots` writes its review briefs from these trees, so
-  a capture run needs one for every story it captures. The preview
+  a capture run needs one for every story it captures. A story
+  registered with the `story` template brings its own (its template
+  run on its data), and a registered tree replaces it. The preview
   server and `build-stories` do not use them.
 
 Stories use fixed data: a story renders the same bytes every time.
@@ -54,10 +56,9 @@ repository would be: its templates (`src/lumen_notices.nim`), its images
 
 Every tool takes the module the same way:
 
-| | Command line | Environment |
-|---|---|---|
-| The module | `--driver MODULE.nim` | `ISONIM_EMAIL_STORY_DRIVER` |
-| More search paths (repeatable) | `--driver-path DIR` | `ISONIM_EMAIL_STORY_PATHS` (separated by `:`) |
+- the module: `--driver MODULE.nim`, or `ISONIM_EMAIL_STORY_DRIVER`;
+- more search paths: `--driver-path DIR` (repeatable), or
+  `ISONIM_EMAIL_STORY_PATHS` (separated by `:`).
 
 A relative path is taken from this checkout's root. The module's own
 directory is always on the search path; add the directories your module

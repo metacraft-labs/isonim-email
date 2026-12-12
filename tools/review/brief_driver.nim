@@ -139,11 +139,12 @@ proc checkTree(name: string) =
   ## A consumer's story needs a tree for its briefs: say where it comes
   ## from rather than the generic error.
   when hasStoryDriver:
-    if hasStory(name) and not hasStoryTree(name):
+    if hasStory(name) and not storyHasTree(getStory(name)):
       raise newException(BriefError, "story '" & name & "' has no " &
         "tree: the driver module " & isonimEmailStoryDriver &
         " registers none for it (registerStoryTrees, with " &
-        "registerStoryTree)")
+        "registerStoryTree), and the story was not registered with " &
+        "the story template, which brings its own")
 
 proc clientMain(args: seq[string]): int =
   ## `--client <backend> <family> <client> <story> <outDir> <viewports>
