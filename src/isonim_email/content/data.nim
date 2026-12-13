@@ -161,7 +161,8 @@ type
     tone*: string = "auto"
       ## auto, primary, neutral, info, success, warning or danger.
     warn_at*: float = 80.0
-      ## The percentage of the limit from which `auto` is warning.
+      ## The percentage of the limit from which `auto` is warning, as the
+      ## status line writes it (`shownPercent`).
     rows_caption*: string
       ## The attribution rows' caption; by default `{label} by source`.
 
@@ -1203,30 +1204,58 @@ proc eventDegradations(n: EmailNode; p: EventProps;
 
 # --- mailUsageMeter -------------------------------------------------------------
 
+proc boldRows(n: EmailNode): string =
+  ## A brief's words for `n`'s items marked `emphasis` (their rows are
+  ## bold), as `keyValueExpected` writes them; "" when none is.
+  var labels: seq[string] = @[]
+  for c in slot(n):
+    if c.kind == enElement and
+        c.attrs.getOrDefault("emphasis", "").toLowerAscii() == "true":
+      labels.add(quoted(c.attrs.getOrDefault("label", "")))
+  if labels.len > 0:
+    result = "; the emphasised row" & (if labels.len > 1: "s " else: " ") &
+      labels.join(", ") & " bold"
+
 proc finite(x: float): bool =
   x.classify notin {fcNan, fcInf, fcNegInf}
 
+const meterMostPercent = 1e9
+  ## The largest percentage a line writes: past it (used and limit in
+  ## different units) it writes this, never a number past what `int`
+  ## holds on every backend (a float becomes a 32-bit integer on JS).
+
+proc shownPercent*(x: float): float =
+  ## The percentage a line writes (`wholePercent`), as a number: the
+  ## nearest whole one, `100` only at the limit itself (`99` just below
+  ## it, `101` just above), and below 1% the value itself. The tone
+  ## compares this one, so a bar is never drawn in a tone its own status
+  ## line contradicts (`80% used` is warning when `warn_at` is 80).
+  if x <= 0.0: 0.0
+  elif x < 1.0: x
+  elif x >= 99.5 and x < 100.0: 99.0
+  elif x > 100.0 and x < 100.5: 101.0
+  else: min(round(x), meterMostPercent)
+
 proc wholePercent*(x: float): string =
   ## A percentage for a line of text: a whole number, `<1` for a sliver
-  ## above nothing and `99` just below the limit (never `100` before it).
+  ## above nothing, and `100` only at the limit itself (`shownPercent`).
   if x <= 0.0:
     return "0"
   if x < 1.0:
     return "<1"
-  if x < 100.0 and x >= 99.5:
-    return "99"
-  $int(round(x))
+  $int(shownPercent(x))
 
 proc meterTone*(p: UsageMeterProps): string =
   ## The tone a meter is drawn in: its own, or under `auto` danger at
-  ## the limit, warning from `warn_at` percent of it (or when the
-  ## projection passes it), primary below.
+  ## the limit, warning from `warn_at` percent of it as the status line
+  ## writes it (or when the projection passes the limit), primary below.
   let tone = p.tone.strip().toLowerAscii()
   if tone != "auto":
     return tone
   if p.used >= p.limit:
     "danger"
-  elif p.used / p.limit * 100.0 >= p.warn_at or p.projected > p.limit:
+  elif shownPercent(p.used / p.limit * 100.0) >= p.warn_at or
+      p.projected > p.limit:
     "warning"
   else:
     "primary"
@@ -1243,9 +1272,11 @@ proc meterParts*(used, limit, projected: float):
   ## The bar's segments from its start, in hundredths of a percent of
   ## its width, summing to 10000: the used part (up to the limit), the
   ## projection beyond it (up to the limit), the rest of the allowance.
-  ## A segment that exists is at least `meterLeastBp` wide, taken from
-  ## the widest other one: the bar never hides a sliver of use, a
-  ## projection just above it or the last of the allowance.
+  ## A segment that exists is at least `meterLeastBp` wide: the bar never
+  ## hides a sliver of use, a projection just above it or the last of the
+  ## allowance. The width comes from the wider of the projection and the
+  ## rest that can spare it, and from the used part only when neither
+  ## can, so the bar shows the use its status line states.
   let u = int(round(clamp(used / limit, 0.0, 1.0) * 10000.0))
   let ahead = projected > used
   let e = if ahead: int(round(clamp(projected / limit, 0.0, 1.0) * 10000.0))
@@ -1256,11 +1287,16 @@ proc meterParts*(used, limit, projected: float):
   for i in 0 .. 2:
     if exists[i] and w[i] < meterLeastBp:
       let need = meterLeastBp - w[i]
-      var widest = -1
-      for j in 0 .. 2:
-        if j != i and (widest < 0 or w[j] > w[widest]):
-          widest = j
-      w[widest] -= need
+      # A segment that does not exist is 0 wide, so it never gives.
+      var donor = -1
+      for j in [1, 2]:
+        if j != i and w[j] - need >= meterLeastBp and
+            (donor < 0 or w[j] > w[donor]):
+          donor = j
+      if donor < 0:
+        # Only when the used part is wide: the three sum to 10000.
+        donor = 0
+      w[donor] -= need
       w[i] = meterLeastBp
   for i, part in [mpUsed, mpAhead, mpRest]:
     if w[i] > 0:
@@ -1366,10 +1402,11 @@ proc usageMeterExpand(n: EmailNode; p: UsageMeterProps;
       ("projected", p.projected), ("warn_at", p.warn_at)]:
     if not finite(x):
       raise newException(PatternError, "mailUsageMeter " & name & " = " &
-        $x & " is not a number")
+        $x & " is not a finite number")
   if p.limit <= 0.0:
-    raise newException(PatternError, "mailUsageMeter limit = " & $p.limit &
-      " is not above 0: a meter measures use against an allowance")
+    # A missing limit reads as 0.
+    raise newException(PatternError, "mailUsageMeter needs a limit above " &
+      "0, not " & $p.limit & ": a meter measures use against an allowance")
   if p.used < 0.0:
     raise newException(PatternError, "mailUsageMeter used = " & $p.used &
       " is below 0")
@@ -1450,24 +1487,34 @@ proc usageMeterExpected(n: EmailNode; p: UsageMeterProps;
     of "warning": "amber"
     else: "red"
   let pct = p.used / p.limit * 100.0
-  let filled = if pct >= 100.0: "filled to its end" else: "filled " &
-    wholePercent(pct) & "% from the " & startSide(n) & " side"
+  let side = startSide(n)
   let ahead = p.projected > p.used and p.used < p.limit
+  let reach = if p.projected >= p.limit: "the bar's end"
+    else: wholePercent(p.projected / p.limit * 100.0) & "%"
+  # The track is grey in both schemes (lighter or darker than the card);
+  # at the limit the tone covers it.
+  let bar =
+    if pct >= 100.0:
+      "a thin bar filled to its end in " & colour
+    elif p.used <= 0.0:
+      "a thin empty bar (its grey track)" &
+        (if ahead: " but for an outline in " & colour & " from the " &
+          side & " side to " & reach & " (the projection)" else: "")
+    else:
+      "a thin bar filled " & wholePercent(pct) & "% from the " & side &
+        " side in " & colour & " on a grey track" &
+        (if ahead: ", then an outline in the same colour from there to " &
+          reach & " (the projection)" else: "")
   result.add("Usage meter " & quoted(p.label) & ": the label in bold at " &
-    "the " & startSide(n) & " and " & quoted(p.value) & " at the " &
-    endSide(n) & " of one line, above a thin bar " & filled & " in " &
-    colour & " on a light grey track" &
-    (if ahead: ", then an outline in the same colour from there to " &
-      (if p.projected >= p.limit: "the bar's end" else:
-        wholePercent(p.projected / p.limit * 100.0) & "%") &
-      " (the projection)" else: "") &
-    "; under it, in smaller text, the status line" &
-    (if p.projection.strip().len > 0 or p.projected > 0.0:
+    "the " & side & " and " & quoted(p.value) & " at the " & endSide(n) &
+    " of one line, above " & bar & "; under it, in smaller text, the " &
+    "status line" & (if p.projection.strip().len > 0 or p.projected > 0.0:
       " and the projection line" else: "") & ".")
   if rows.len > 0:
     result.add("Under the meter, " & $rows.len & " attribution rows (" &
-      rows.join(", ") & "), each label at the " & startSide(n) &
-      " and its value on the same line at the " & endSide(n) & " edge.")
+      rows.join(", ") & "), each label at the " & side &
+      " and its value on the same line at the " & endSide(n) & " edge" &
+      boldRows(n) & ".")
 
 proc usageMeterDegradations(n: EmailNode; p: UsageMeterProps;
     view: BriefView): seq[string] =
@@ -1508,7 +1555,11 @@ proc statementExpand(n: EmailNode; p: StatementProps;
     details.add(lp.detail.strip())
   for it in items:
     ctx.r.removeChild(n, it)
-  rows.add((closingLabel, @[ctx.r.createTextNode(closing)], false))
+  # The closing balance is the total row, under a rule; alone (no
+  # opening balance, no lines) it has nothing to total, and is bold
+  # without the rule.
+  let alone = rows.len == 0
+  rows.add((closingLabel, @[ctx.r.createTextNode(closing)], alone))
   details.add("")
   var text: seq[string] = @[]
   if p.period.strip().len > 0:
@@ -1525,7 +1576,8 @@ proc statementExpand(n: EmailNode; p: StatementProps;
       else: "") & ": " & v)
   if p.note.strip().len > 0:
     text.add(p.note.strip())
-  let table = keyValueTable(ctx, n, caption, rows, totalRow = true, details)
+  let table = keyValueTable(ctx, n, caption, rows, totalRow = not alone,
+    details)
   proc small(s: string): EmailNode =
     # The text's own colour, as the meter's lines (`usageMeterExpand`).
     result = el(ctx, n, "p", styles = [("margin", "0")], text = s)
@@ -1543,26 +1595,40 @@ proc statementExpand(n: EmailNode; p: StatementProps;
 proc statementExpected(n: EmailNode; p: StatementProps;
     view: BriefView): seq[string] =
   var labels: seq[string] = @[]
+  var amounts: seq[string] = @[]
   if p.opening.strip().len > 0:
     labels.add(quoted(p.opening_label))
+    amounts.add(p.opening.strip())
+  var detailed = false
   for c in slot(n):
     if c.kind == enElement:
       labels.add(quoted(c.attrs.getOrDefault("label", "")))
+      var amount = ""
+      for x in slot(c):
+        amount.add(plainText(x))
+      amounts.add(amount.strip())
+      if c.attrs.getOrDefault("detail", "").strip().len > 0:
+        detailed = true
+  let alone = labels.len == 0
   labels.add(quoted(p.closing_label))
-  var detailed = false
-  for c in slot(n):
-    if c.kind == enElement and
-        c.attrs.getOrDefault("detail", "").strip().len > 0:
-      detailed = true
+  amounts.add(p.closing.strip())
+  # As `keyValueTable` keeps them: an amount this short never wraps.
+  var short = true
+  for a in amounts:
+    if a.runeLen > shortValueChars:
+      short = false
   @["Statement: " &
     (if p.period.strip().len > 0: "the period " & quoted(p.period) &
       " in smaller text, then " else: "") &
-    $labels.len & " rows (" & labels.join(", ") & "), each label at the " &
-    startSide(n) & " and its amount on the same line at the " & endSide(n) &
-    " edge, never stacked, an amount never wrapped" &
+    $labels.len & (if alone: " row (" else: " rows (") & labels.join(", ") &
+    "), each label at the " & startSide(n) & " and its amount on the " &
+    "same line at the " & endSide(n) & " edge, never stacked" &
+    (if short: ", an amount never wrapped" else: "") &
     (if detailed: "; a line's detail in smaller text under its label"
-     else: "") & "; the last row, " & quoted(p.closing_label) & " " &
-    quoted(p.closing) & ", bold under a thin rule" &
+     else: "") & boldRows(n) &
+    (if alone: "; the row bold, no rule above it" else: "; the last row, " &
+      quoted(p.closing_label) & " " & quoted(p.closing) &
+      ", bold under a thin rule") &
     (if p.note.strip().len > 0: "; then the note " & quoted(p.note) &
       " in smaller text" else: "") & "."]
 

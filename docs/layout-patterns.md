@@ -829,7 +829,10 @@ switch_below = 0)` with a date tile (`aria-hidden`: a `mailBox` with a
   is warning), `rows_caption` (by default `{label} by source`). The
   numbers draw the bar; the strings say what it shows, as the author
   formats them (no number or unit is formatted for them). A number may
-  be written bare in a template (`used = 12.5`).
+  be written bare in a template (`used = 12.5`). The default lines'
+  `{n}` is a whole percentage of the limit: `<1` for a sliver above
+  nothing, and `100` only at the limit itself (`99` just below it, `101`
+  just above).
 - _Content:_ `mailUsageRow(label, emphasis: bool)` items, each holding
   its value: what each source used (the attribution rows).
 - _Built from:_ a `mailStack(gap = space.2)` of the line, the bar, the
@@ -855,17 +858,20 @@ switch_below = 0)` with a date tile (`aria-hidden`: a `mailBox` with a
   - the rest of the allowance, the track (`color.border.subtle`).
 
   The widths are percentages to the hundredth, summing to 100%. A
-  segment that exists is at least 1% wide, taken from the widest other
-  one, so a sliver of use, a projection just past it and the last of
-  the allowance always show; past the limit the bar is the tone end to
-  end. The ends are rounded (4px) where `border-radius` applies, square
+  segment that exists is at least 1% wide, so a sliver of use, a
+  projection just past it and the last of the allowance always show; the
+  width comes from the wider of the projection and the rest that can
+  spare it, and from the used part only when neither can, so the bar
+  shows the use the status line states. Past the limit the bar is the
+  tone end to end. The ends are rounded (4px) where `border-radius` applies, square
   in Word (R-TBL-16). Cells and borders are what Word draws, and a
   border is what a client's own dark recolouring keeps visible. Right to
   left, the bar starts on the right.
 
 - _Tone:_ `auto` is `danger` at or past the limit, `warning` from
-  `warn_at` percent of it or when the projection passes it, and
-  `primary` (the accent) below. `neutral` is `color.text.secondary`, the
+  `warn_at` percent of it as the status line writes it (`80% used` is
+  warning at `warn_at = 80`) or when the projection passes the limit,
+  and `primary` (the accent) below. `neutral` is `color.text.secondary`, the
   others `color.status.*`. Every tone's colour reads at least 3:1
   against the track and the card in both schemes (non-text contrast,
   pinned by the pattern's tests: no lint checks a bar's colours).
@@ -889,7 +895,8 @@ switch_below = 0)` with a date tile (`aria-hidden`: a `mailBox` with a
   date, a reference).
 - _Built from:_ `mailKeyValue`'s table, one row per amount: the opening
   balance first, then the lines, then the closing balance as the total
-  row (bold under a rule). A line's detail follows its label after a
+  row (bold under a rule; alone, with no opening balance and no lines,
+  bold without the rule). A line's detail follows its label after a
   `br` (Word keeps a break where it may drop a span's `display`), in
   `type.small`, regular, free to wrap, in the label's colour. With a
   period or a note, a `mailStack(gap = space.2)` of the period

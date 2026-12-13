@@ -12,7 +12,7 @@
 ## Every test renders a hand-built tree through the full pipeline
 ## (`renderTree`). Backend-independent (tree building + pure passes), so
 ## `just test` also runs it on JS. No test doubles.
-import std/[algorithm, sequtils, strutils, tables, unittest]
+import std/[algorithm, math, sequtils, strutils, tables, unittest]
 import isonim_email
 from isonim_email/style/metrics import measureText
 
@@ -810,16 +810,24 @@ suite "mailUsageMeter":
     check ">Half of your minutes<br>About 1,500 min by 30 November</p>" in
       own.html
     check "About 1,500 min by 30 November\n" in own.text
-    # The percentage is never rounded up to the limit, or down to none.
+    # The percentage is never rounded to the limit from either side, or
+    # down to none: `100` is the limit itself.
     check ">99% used</p>" in meterDoc([("used", "1999"),
       ("limit", "2000")]).html
+    check ">100% used</p>" in meterDoc([("used", "2000"),
+      ("limit", "2000")]).html
+    check ">101% used<br>Projected: 101% by the end of the period</p>" in
+      meterDoc([("used", "2001"), ("limit", "2000"),
+        ("projected", "2009")]).html
     check "><1% used</p>" in meterDoc([("used", "1"),
       ("limit", "2000")]).html.replace("&lt;", "<")
     # A long value wraps rather than widen the row past a phone.
     let long = meterDoc([("used", "1"), ("limit", "2"),
       ("value", "1 of 2 seats on the Team plan this month")])
-    let cell = long.html.split(">1 of 2 seats on the Team plan this " &
-      "month</td>")[0].split("<td ")[^1]
+    let marker = ">1 of 2 seats on the Team plan this month</td>"
+    require marker in long.html
+    let cell = long.html.split(marker)[0].split("<td ")[^1]
+    check "align=\"right\"" in cell
     check "white-space:nowrap" notin cell
 
   test "test_usage_meter_attribution_rows":
@@ -855,7 +863,7 @@ suite "mailUsageMeter":
       meterTone(UsageMeterProps(label: "x", used: used, limit: 100.0,
         value: "x", projected: projected, tone: own, warn_at: warnAt))
     check tone(50.0, 0.0) == "primary"
-    check tone(79.9, 0.0) == "primary"
+    check tone(79.4, 0.0) == "primary"
     check tone(80.0, 0.0) == "warning"
     check tone(50.0, 101.0) == "warning"
     check tone(50.0, 100.0) == "primary"
@@ -863,6 +871,18 @@ suite "mailUsageMeter":
     check tone(150.0, 0.0) == "danger"
     check tone(85.0, 0.0, warnAt = 90.0) == "primary"
     check tone(150.0, 0.0, own = "success") == "success"
+    # The threshold reads the percentage the status line writes: `80%
+    # used` is warning at `warn_at` 80 though 79.6% is below it, and a
+    # quotient a hair under the whole number is that number.
+    check tone(79.6, 0.0) == "warning"
+    check tone(99.7, 0.0, warnAt = 100.0) == "primary"
+    check tone(50.0, 100.4) == "warning"
+    check meterTone(UsageMeterProps(label: "x", used: 1160.0, limit: 2000.0,
+      value: "x", tone: "auto", warn_at: 58.0)) == "warning"
+    check ">80% used</p>" in meterDoc([("used", "1592"),
+      ("limit", "2000")]).html
+    check "bgcolor=\"#9a6700\"" in meterDoc([("used", "1592"),
+      ("limit", "2000")]).barHtml
     check meterColour("primary") == "color.accent.primary"
     check meterColour("neutral") == "color.text.secondary"
     check meterColour("danger") == "color.status.danger"
@@ -930,13 +950,22 @@ suite "mailUsageMeter":
     check parts(1640.0, 2000.0, 1900.0) == @[(mpUsed, 8200),
       (mpAhead, 1300), (mpRest, 500)]
     # A segment that exists is never narrower than 1%: a sliver of use,
-    # a projection just past it, the last of the allowance.
+    # a projection just past it, the last of the allowance. The width
+    # comes from the projection or the rest, so the used part stays what
+    # the status line says; from the used part only when neither can
+    # spare it.
     check parts(0.01, 100.0, 0.0) == @[(mpUsed, meterLeastBp),
       (mpRest, 10000 - meterLeastBp)]
     check parts(99.99, 100.0, 0.0) == @[(mpUsed, 10000 - meterLeastBp),
       (mpRest, meterLeastBp)]
-    check parts(50.0, 100.0, 50.2) == @[(mpUsed, 5000 - (meterLeastBp - 20)),
-      (mpAhead, meterLeastBp), (mpRest, 4980)]
+    check parts(50.0, 100.0, 50.2) == @[(mpUsed, 5000),
+      (mpAhead, meterLeastBp), (mpRest, 4980 - (meterLeastBp - 20))]
+    check parts(1800.0, 2000.0, 1802.0) == @[(mpUsed, 9000),
+      (mpAhead, meterLeastBp), (mpRest, 900)]
+    check parts(50.0, 100.0, 99.95) == @[(mpUsed, 5000),
+      (mpAhead, 4995 - (meterLeastBp - 5)), (mpRest, meterLeastBp)]
+    check parts(99.9, 100.0, 99.95) == @[(mpUsed, 9990 - 2 * meterLeastBp +
+      10), (mpAhead, meterLeastBp), (mpRest, meterLeastBp)]
     # Every split sums to the whole bar, in order, each part at least 1%.
     for used in [0.0, 0.004, 0.3, 1.0, 33.3, 50.0, 98.7, 99.6, 99.999,
         100.0, 140.0]:
@@ -953,6 +982,10 @@ suite "mailUsageMeter":
         check split.mapIt(it[0]) == split.mapIt(it[0]).deduplicate()
         check split.mapIt(ord(it[0])).isSorted()
         check (mpUsed in split.mapIt(it[0])) == (used > 0.0)
+        # Where the others can always spare a sliver's width, the used
+        # part is exactly the share the status line states.
+        if used >= 1.0 and used <= 98.0:
+          check split[0] == (mpUsed, int(round(used * 100.0)))
     check bpPercent(8235) == "82.35%"
     check bpPercent(8250) == "82.5%"
     check bpPercent(8200) == "82%"
@@ -964,7 +997,15 @@ suite "mailUsageMeter":
     check wholePercent(82.0) == "82"
     check wholePercent(99.6) == "99"
     check wholePercent(100.0) == "100"
+    check wholePercent(100.2) == "101"
+    check wholePercent(100.5) == "101"
     check wholePercent(114.2) == "114"
+    # A unit mix-up writes a large number, never one past `int`'s range.
+    check wholePercent(1e19) == "1000000000"
+    check wholePercent(3e9) == "1000000000"
+    check shownPercent(0.4) == 0.4
+    check shownPercent(79.5) == 80.0
+    check shownPercent(99.5) == 99.0
 
   test "test_usage_meter_mirrors_right_to_left":
     # rule: R-TBL-14
@@ -1017,6 +1058,14 @@ suite "mailUsageMeter":
     # A row says which source and how much.
     check bad(fine, [("", "1 min")])
     check bad(fine, [("api", "")])
+    # The refusals say what is needed: a missing limit reads as 0.
+    proc said(attrs: openArray[(string, string)]): string =
+      for d in meterDoc(attrs).diagnostics:
+        if d.code == codeVocabBadValue:
+          result.add(d.message)
+    check "needs a limit above 0, not 0.0" in said([("used", "1")])
+    check "limit = inf is not a finite number" in said([("used", "1"),
+      ("limit", "inf")])
 
   test "test_usage_meter_requires_its_value":
     # The bar is decoration, hidden from screen readers and the text
@@ -1028,6 +1077,47 @@ suite "mailUsageMeter":
       it.code == codePatternMissingText)[0].message
     check codePatternMissingText notin codesOf(meterDoc([("used", "1"),
       ("limit", "2")]).diagnostics)
+
+  test "test_usage_meter_brief_says_what_the_bar_draws":
+    # The review brief describes the bar it draws: no track at the limit
+    # (the tone covers it), an empty track with nothing used, and the
+    # emphasised attribution rows bold.
+    proc brief(attrs: openArray[(string, string)];
+        rows: openArray[(string, string)] = []; bold = ""): seq[string] =
+      let r = EmailRenderer()
+      let (_, s) = r.newDoc()
+      var a = @[("label", "Build minutes"), ("value", "1,000 of 2,000 min")]
+      for x in attrs:
+        a.add(x)
+      let m = r.el(s, "mailUsageMeter", a)
+      for (label, value) in rows:
+        discard r.el(m, "mailUsageRow", [("label", label),
+          ("emphasis", $(label == bold))], text = value)
+      patternOf("mailUsageMeter").expectedElements(m,
+        familyView("apple", "desktop"))
+    let half = brief([("used", "1000"), ("limit", "2000"),
+      ("projected", "1500")])
+    require half.len == 1
+    check "above a thin bar filled 50% from the left side in the accent " &
+      "colour (blue) on a grey track, then an outline in the same colour " &
+      "from there to 75% (the projection); under it, in smaller text, " &
+      "the status line and the projection line." in half[0]
+    let full = brief([("used", "2100"), ("limit", "2000")])
+    check "above a thin bar filled to its end in red;" in full[0]
+    check "track" notin full[0]
+    let empty = brief([("used", "0"), ("limit", "2000")])
+    check "above a thin empty bar (its grey track);" in empty[0]
+    check "filled" notin empty[0]
+    let ahead = brief([("used", "0"), ("limit", "2000"),
+      ("projected", "500")])
+    check "a thin empty bar (its grey track) but for an outline in the " &
+      "accent colour (blue) from the left side to 25% (the projection)" in
+      ahead[0]
+    let rows = brief([("used", "1000"), ("limit", "2000")], [("web",
+      "600 min"), ("All projects", "1,000 min")], bold = "All projects")
+    require rows.len == 2
+    check "2 attribution rows (\"web\", \"All projects\")" in rows[1]
+    check rows[1].endsWith("edge; the emphasised row \"All projects\" bold.")
 
 # --- mailStatement --------------------------------------------------------------
 
@@ -1134,6 +1224,14 @@ suite "mailStatement":
       codeVocabBadValue in codesOf(statementDoc(attrs, lines).diagnostics)
     check not bad([])
     check not bad([], [])
+    # Alone (no opening balance, no lines) the closing balance totals
+    # nothing: bold, with no rule above it.
+    let lone = statementDoc([], [])
+    check lone.diagnostics.len == 0
+    let only = lone.html.split("<td align=\"right\"")
+    require only.len == 2
+    check "font-weight:700;" in only[1].split(">")[0]
+    check "border-top" notin only[1].split(">")[0]
     check bad([("closing", " ")])
     check bad([], [("", "", "$1.00")])
     check bad([], [("Pro plan", "", "")])
@@ -1147,6 +1245,39 @@ suite "mailStatement":
     check unnamed.diagnostics.len == 0
     check ">Opening balance</th>" in unnamed.html
     check ">Closing balance</th>" in unnamed.html
+
+  test "test_statement_brief_says_what_the_rows_draw":
+    # The review brief promises unwrapped amounts only when every amount
+    # is short enough to be kept on its line, names a bold subtotal, and
+    # draws no rule over a closing balance that is alone.
+    proc brief(lines: openArray[(string, string, string)];
+        bold = ""): string =
+      let r = EmailRenderer()
+      let (_, s) = r.newDoc()
+      let st = r.el(s, "mailStatement", [("caption", "Statement"),
+        ("closing", "$0.00")])
+      for (label, detail, amount) in lines:
+        discard r.el(st, "mailStatementLine", [("label", label),
+          ("detail", detail), ("emphasis", $(label == bold))],
+          text = amount)
+      let said = patternOf("mailStatement").expectedElements(st,
+        familyView("apple", "desktop"))
+      require said.len == 1
+      said[0]
+    let short = brief([("Pro plan", "", "$49.00")])
+    check "2 rows (\"Pro plan\", \"Closing balance\")" in short
+    check "never stacked, an amount never wrapped;" in short
+    check "; the last row, \"Closing balance\" \"$0.00\", bold under a " &
+      "thin rule." in short
+    let long = brief([("Pro plan", "", "$49.00, charged as €45.10")])
+    check "never wrapped" notin long
+    let subtotal = brief([("Pro plan", "", "$49.00"), ("Subtotal", "",
+      "$49.00")], bold = "Subtotal")
+    check "; the emphasised row \"Subtotal\" bold; the last row" in subtotal
+    let lone = brief([])
+    check "1 row (\"Closing balance\")" in lone
+    check "; the row bold, no rule above it." in lone
+    check "thin rule" notin lone
 
 # --- What the patterns brought ------------------------------------------------------
 
