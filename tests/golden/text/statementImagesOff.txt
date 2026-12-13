@@ -1,0 +1,16 @@
+[Acme]
+
+Your statement
+==============
+
+With images blocked, the logo shows its alt text above the statement.
+
+1–30 November 2026
+Opening balance: $0.00
+Pro plan (1 November 2026): $49.00
+Payment, Visa ending 4242 (28 November 2026): −$49.00
+Build minutes over the plan: $12.40
+Closing balance: $12.40
+
+Acme Inc., 1 Example Street, Springfield · Unsubscribe 
+(https://example.com/unsubscribe)

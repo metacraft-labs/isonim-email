@@ -1564,11 +1564,11 @@ const nonCssProps = [("mailstack", "gap"), ("mailcluster", "gap"),
   ## other markup, never emitted as the CSS property of that name.
 
 const specialLoweringTags* = ["mailStepper", "mailTimeline",
-  "mailDividerLabel", "mailBadge"]
+  "mailUsageMeter", "mailDividerLabel", "mailBadge"]
   ## Patterns whose expansion writes its own layout table (their special
   ## lowering, layout-patterns.md §4.4 and §4.5: the stepper, the
-  ## timeline, the labelled divider and the badge's Word wrapper), which
-  ## R-TBL-01 allows.
+  ## timeline, the usage meter's line and bar, the labelled divider and
+  ## the badge's Word wrapper), which R-TBL-01 allows.
 
 proc lintTables(node: EmailNode; ancestors: seq[EmailNode]):
     seq[EmailDiagnostic] =

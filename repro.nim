@@ -165,6 +165,7 @@ const emailTestSpecs = @[
   "t7_patterns",
   "t7_content_patterns",
   "t7_container_data_patterns",
+  "t7_meter_statement_golden",
   "t7_action_patterns",
   "t7_markdown",
   "t7_layouts",

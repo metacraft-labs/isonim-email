@@ -32,6 +32,13 @@ Builds: 12
 Deploys: 4
 Alerts: 1
 
+Build minutes this month: 1,640 of 2,000 min
+82% used
+Projected: 2,280 min by 31 October, 280 over the plan
+web: 920 min
+api: 540 min
+docs: 180 min
+
     $ acme status
     web  healthy
     db-2 disk 82%
@@ -42,6 +49,14 @@ Your plan
 Team plan, 5 seats, renews on 1 November.
 
 Manage plan: https://example.com/plan
+
+1–30 September 2026
+Opening balance: $0.00
+Team plan, 5 seats (1 September 2026): $95.00
+Build minutes over the plan (120 min at $0.05): $6.00
+Payment received (Card ending 4242, 2 September 2026): −$101.00
+Closing balance: $0.00
+Nothing to pay: the card ending 4242 was charged.
 
 Read the documentation (https://example.com/docs) for every setting.
 

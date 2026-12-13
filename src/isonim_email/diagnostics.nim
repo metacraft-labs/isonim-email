@@ -229,7 +229,8 @@ const
     ## menu is offered). Collected from `passes/validate.nim`.
   codePatternMissingText* = "E-PATTERN-MISSING-TEXT"
     ## A pattern's mandatory text alternative is missing (a countdown's
-    ## deadline text, a stepper's status, an event's date line).
+    ## deadline text, a stepper's status, an event's date line, a usage
+    ## meter's value).
     ## Collected from `passes/validate.nim`.
   codePatternStepperLong* = "E-PATTERN-STEPPER-LONG"
     ## A `mailStepper` with more than 5 steps: use `mailTimeline`.

@@ -1,0 +1,16 @@
+Your November statement
+=======================
+
+Build minutes: 2,080 of 2,000 min
+104% used
+
+1–30 November 2026
+Opening balance: $0.00
+Pro plan (1 November 2026): $49.00
+Build minutes over the plan (80 min at $0.155 per min): $12.40
+Amount due: $61.40
+
+View the statement: https://example.com/billing/statements/2026-11
+
+Acme Inc., 1 Example Street, Springfield · Unsubscribe 
+(https://example.com/unsubscribe)

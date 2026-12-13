@@ -1,6 +1,7 @@
 ## Data pattern stories: the story sets of `mailKeyValue`,
-## `mailLineItems`, `mailStatTiles`, `mailStepper`, `mailTimeline` and
-## `mailEvent` (layout-patterns.md §5): `Minimal`, `Maximal`, `Rtl`,
+## `mailLineItems`, `mailStatTiles`, `mailStepper`, `mailTimeline`,
+## `mailEvent`, `mailUsageMeter` and `mailStatement`
+## (layout-patterns.md §5): `Minimal`, `Maximal`, `Rtl`,
 ## `ImagesOff`, `Dark` and `InContext` for each. The patterns without
 ## images of their own are captured with images off beside an image (a
 ## logo, a thumbnail), so their layout is checked with the image's alt
@@ -547,6 +548,241 @@ proc eventInContextDoc*(): EmailNode =
     "https://example.com/events")], text = "All events")
   r.footer(result)
 
+# --- mailUsageMeter -------------------------------------------------------------
+
+proc meter(r: EmailRenderer; parent: EmailNode;
+    props: openArray[(string, string)];
+    rows: openArray[(string, string)] = []): EmailNode =
+  result = r.el(parent, "mailUsageMeter", attrs = props)
+  for (label, value) in rows:
+    discard r.el(result, "mailUsageRow", attrs = [("label", label)],
+      text = value)
+
+proc usageMeterMinimalDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("Your usage", "A usage meter with its required props.")
+  r.intro(result, "Your usage", "")
+  let s = r.band(result)
+  discard r.meter(s, [("label", "Build minutes"), ("used", "420"),
+    ("limit", "2000"), ("value", "420 of 2,000 min")])
+  r.footer(result)
+
+proc usageMeterMaximalDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("Your usage this month", "Usage meters with every " &
+    "prop, long labels and rows.")
+  r.intro(result, "Your usage this month", "Billing period 1–30 " &
+    "November 2026.")
+  let s = r.band(result)
+  let stack = r.el(s, "mailStack", [("gap", "32px")])
+  # Every prop, a projection past the limit, long rows and a long word.
+  discard r.meter(stack, [("label", "Bandwidth (Fast Data Transfer, all " &
+    "regions, including the edge cache)"), ("used", "1968.4"),
+    ("limit", "2000"), ("value", "1,968.4 of 2,000 GB"),
+    ("status", "98% used · resets on 1 December 2026"),
+    ("projected", "2310"), ("projection", "Projected by 30 November " &
+      "2026: 2,310 GB, 310 GB over your plan's allowance"),
+    ("tone", "auto"), ("warn_at", "90"),
+    ("rows_caption", "Bandwidth by project")],
+    [("marketing-site", "1,102.7 GB"), ("api-gateway-production-eu-west",
+      "611.2 GB"), ("docs-" & longWord, "203.5 GB"),
+      ("Previews and branch deployments of every other project", "51 GB")])
+  # Over the limit: the whole bar in the danger tone.
+  discard r.meter(stack, [("label", "Serverless function invocations"),
+    ("used", "1140000"), ("limit", "1000000"),
+    ("value", "1.14M of 1M"), ("status", "114% used: 140,000 " &
+      "invocations over the limit, billed at $0.60 per million")])
+  # A projection inside the allowance, in a tone of the author's.
+  discard r.meter(stack, [("label", "Storage"), ("used", "12.5"),
+    ("limit", "50"), ("value", "12.5 of 50 GB"), ("projected", "19"),
+    ("tone", "success")])
+  r.footer(result)
+
+proc usageMeterRtlDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("استخدامك", "عداد استخدام من اليمين إلى اليسار.",
+    rtl = true)
+  r.intro(result, "استخدامك", "")
+  let s = r.band(result)
+  discard r.meter(s, [("label", "دقائق البناء"), ("used", "1640"),
+    ("limit", "2000"), ("value", "١٬٦٤٠ من ٢٬٠٠٠ دقيقة"),
+    ("status", "٨٢٪ مستخدمة"), ("projected", "1900"),
+    ("projection", "المتوقع بنهاية الفترة: ١٬٩٠٠ دقيقة (٩٥٪)"),
+    ("rows_caption", "دقائق البناء حسب المشروع")],
+    [("خادم الواجهة البرمجية", "٩٢٠ دقيقة"), ("الموقع", "٥٤٠ دقيقة"),
+      ("التوثيق", "١٨٠ دقيقة")])
+  r.footer(result, rtl = true)
+
+proc usageMeterImagesOffDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("Your usage", "A usage meter under a blocked logo.")
+  r.logoBand(result)
+  r.intro(result, "Your usage", "With images blocked, the logo shows its " &
+    "alt text above the meter; the bar is drawn with cells, never an " &
+    "image.")
+  let s = r.band(result)
+  discard r.meter(s, [("label", "Build minutes"), ("used", "1640"),
+    ("limit", "2000"), ("value", "1,640 of 2,000 min"), ("projected",
+      "2350")], [("api-server", "920 min"), ("web-frontend", "540 min"),
+      ("docs-site", "180 min")])
+  r.footer(result)
+
+proc usageMeterDarkDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.dkDoc("Your usage, dark", "Usage meters in their dark colours.")
+  let s = r.dkBand(result, tok"color.surface.card")
+  discard r.dkText(s, "h1", "Your usage, dark")
+  let stack = r.el(s, "mailStack", [("gap", "24px")])
+  discard r.meter(stack, [("label", "Build minutes"), ("used", "1640"),
+    ("limit", "2000"), ("value", "1,640 of 2,000 min"), ("projected",
+      "2350")], [("api-server", "920 min"), ("web-frontend", "540 min"),
+      ("docs-site", "180 min")])
+  discard r.meter(stack, [("label", "Requests"), ("used", "41000"),
+    ("limit", "100000"), ("value", "41,000 of 100,000"), ("projected",
+      "62000")])
+  discard r.meter(stack, [("label", "Seats"), ("used", "12"),
+    ("limit", "10"), ("value", "12 of 10")])
+  discard r.meter(stack, [("label", "Log retention"), ("used", "7"),
+    ("limit", "30"), ("value", "7 of 30 days"), ("tone", "neutral")])
+  r.dkFooter(result)
+
+proc usageMeterInContextDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("You're close to your build minutes", "A usage " &
+    "meter between a callout and a button.")
+  r.intro(result, "You're close to your build minutes", "")
+  let a = r.band(result)
+  let c = r.el(a, "mailCallout", attrs = [("tone", "warning"),
+    ("title", "82% of your build minutes are used")])
+  discard r.el(c, "p", [("margin", "0")], text = "Builds pause when the " &
+    "allowance runs out, on about 25 November.")
+  let t = r.band(result, "#f4f5f7")
+  discard r.meter(t, [("label", "Build minutes"), ("used", "1640"),
+    ("limit", "2000"), ("value", "1,640 of 2,000 min"), ("projected",
+      "2350")], [("api-server", "920 min"), ("web-frontend", "540 min"),
+      ("docs-site", "180 min")])
+  let b = r.band(result)
+  discard r.el(b, "mailButton", attrs = [("href",
+    "https://example.com/billing/upgrade")], text = "Add build minutes")
+  r.footer(result)
+
+# --- mailStatement --------------------------------------------------------------
+
+proc statement(r: EmailRenderer; parent: EmailNode;
+    props: openArray[(string, string)];
+    lines: openArray[(string, string, string)]): EmailNode =
+  ## A `mailStatement` of `lines` (label, detail, amount).
+  result = r.el(parent, "mailStatement", attrs = props)
+  for (label, detail, amount) in lines:
+    discard r.el(result, "mailStatementLine", attrs = [("label", label),
+      ("detail", detail)], text = amount)
+
+proc statementMinimalDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("Your statement", "A statement with its required " &
+    "props.")
+  r.intro(result, "Your statement", "")
+  let s = r.band(result)
+  discard r.statement(s, [("caption", "Statement for November 2026"),
+    ("closing", "$49.00")], [("Pro plan, monthly", "", "$49.00")])
+  r.footer(result)
+
+proc statementMaximalDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("Your statement for November 2026", "A statement " &
+    "with every prop, long lines and details.")
+  r.intro(result, "Your statement for November 2026", "Account " &
+    "ACME-0042, billed monthly.")
+  let s = r.band(result)
+  let st = r.el(s, "mailStatement", attrs = [("caption", "Statement for " &
+    "November 2026"), ("period", "1 November 2026 – 30 November 2026"),
+    ("opening", "$1,204.00"), ("opening_label", "Balance carried over " &
+      "from October"), ("closing", "$319.80"),
+    ("closing_label", "Amount due"), ("note", "Charged automatically " &
+      "to the Visa card ending 4242 on 1 December 2026; nothing for you " &
+      "to do.")])
+  # The figures add up: 1,204.00 + 266.50 + 53.30 − 1,204.00 = 319.80.
+  for (label, detail, amount, emphasis) in [
+      ("Pro plan, monthly, 5 seats", "1 November 2026", "$245.00", false),
+      ("Bandwidth over the plan's allowance (Fast Data Transfer, all " &
+        "regions)", "310 GB at $0.15 per GB", "$46.50", false),
+      ("Credit for the 12 November incident", "Reference CR-" & longWord,
+        "−$25.00", false),
+      ("Subtotal", "", "$266.50", true),
+      ("Tax (VAT 20%)", "", "$53.30", false),
+      ("Payment received, thank you", "Visa ending 4242, 2 November 2026",
+        "−$1,204.00", false)]:
+    discard r.el(st, "mailStatementLine", attrs = [("label", label),
+      ("detail", detail), ("emphasis", if emphasis: "true" else: "")],
+      text = amount)
+  r.footer(result)
+
+proc statementRtlDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("كشف حسابك", "كشف حساب من اليمين إلى اليسار.",
+    rtl = true)
+  r.intro(result, "كشف حسابك", "")
+  let s = r.band(result)
+  discard r.statement(s, [("caption", "كشف حساب نوفمبر ٢٠٢٦"),
+    ("period", "١–٣٠ نوفمبر ٢٠٢٦"), ("opening", "٠٫٠٠ ر.س"),
+    ("opening_label", "الرصيد الافتتاحي"), ("closing", "٤٦٫٠٠ ر.س"),
+    ("closing_label", "الرصيد الختامي")],
+    [("الخطة الاحترافية", "١ نوفمبر ٢٠٢٦", "١٨٤٫٠٠ ر.س"),
+      ("دفعة مستلمة", "بطاقة تنتهي بـ ٤٢٤٢", "−١٨٤٫٠٠ ر.س"),
+      ("دقائق بناء إضافية", "", "٤٦٫٠٠ ر.س")])
+  r.footer(result, rtl = true)
+
+proc statementImagesOffDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("Your statement", "A statement under a blocked logo.")
+  r.logoBand(result)
+  r.intro(result, "Your statement", "With images blocked, the logo shows " &
+    "its alt text above the statement.")
+  let s = r.band(result)
+  discard r.statement(s, [("caption", "Statement for November 2026"),
+    ("period", "1–30 November 2026"), ("opening", "$0.00"),
+    ("closing", "$12.40")],
+    [("Pro plan", "1 November 2026", "$49.00"),
+      ("Payment, Visa ending 4242", "28 November 2026", "−$49.00"),
+      ("Build minutes over the plan", "", "$12.40")])
+  r.footer(result)
+
+proc statementDarkDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.dkDoc("Your statement, dark", "A statement in its dark " &
+    "colours.")
+  let s = r.dkBand(result, tok"color.surface.card")
+  discard r.dkText(s, "h1", "Your statement, dark")
+  discard r.statement(s, [("caption", "Statement for November 2026"),
+    ("period", "1–30 November 2026"), ("opening", "$0.00"),
+    ("closing", "$12.40"), ("note", "Charged to Visa ending 4242 on " &
+      "1 December.")],
+    [("Pro plan", "1 November 2026", "$49.00"),
+      ("Payment, Visa ending 4242", "28 November 2026", "−$49.00"),
+      ("Build minutes over the plan", "", "$12.40")])
+  r.dkFooter(result)
+
+proc statementInContextDoc*(): EmailNode =
+  let r = EmailRenderer()
+  result = r.storyDoc("Your November statement", "A statement between a " &
+    "usage meter and a button.")
+  r.intro(result, "Your November statement", "")
+  let a = r.band(result)
+  discard r.meter(a, [("label", "Build minutes"), ("used", "2080"),
+    ("limit", "2000"), ("value", "2,080 of 2,000 min")])
+  let t = r.band(result, "#f4f5f7")
+  discard r.statement(t, [("caption", "Statement for November 2026"),
+    ("period", "1–30 November 2026"), ("opening", "$0.00"),
+    ("closing", "$61.40"), ("closing_label", "Amount due")],
+    [("Pro plan", "1 November 2026", "$49.00"),
+      ("Build minutes over the plan", "80 min at $0.155 per min",
+        "$12.40")])
+  let b = r.band(result)
+  discard r.el(b, "mailButton", attrs = [("href",
+    "https://example.com/billing/statements/2026-11")],
+    text = "View the statement")
+  r.footer(result)
+
 # --- Registration -------------------------------------------------------------
 
 proc story(name, description: string;
@@ -615,11 +851,35 @@ let dataStories*: seq[KitStory] = @[
   story("eventDark", "mailEvent in its dark colours.", eventDarkDoc, true),
   story("eventInContext", "Two mailEvents between a hero and a button.",
     eventInContextDoc, false),
+  story("usageMeterMinimal", "mailUsageMeter: label, numbers and value.",
+    usageMeterMinimalDoc, false),
+  story("usageMeterMaximal", "mailUsageMeter: every prop, a projection " &
+    "past the limit, an overage, long rows.", usageMeterMaximalDoc, false),
+  story("usageMeterRtl", "mailUsageMeter right to left.", usageMeterRtlDoc,
+    false),
+  story("usageMeterImagesOff", "mailUsageMeter under a logo (capture with " &
+    "images off).", usageMeterImagesOffDoc, false),
+  story("usageMeterDark", "mailUsageMeter in its dark colours, every " &
+    "automatic tone.", usageMeterDarkDoc, true),
+  story("usageMeterInContext", "mailUsageMeter on a tinted band between a " &
+    "callout and a button.", usageMeterInContextDoc, false),
+  story("statementMinimal", "mailStatement: a caption, a line and the " &
+    "closing balance.", statementMinimalDoc, false),
+  story("statementMaximal", "mailStatement: every prop, details, credits, " &
+    "long lines.", statementMaximalDoc, false),
+  story("statementRtl", "mailStatement right to left.", statementRtlDoc,
+    false),
+  story("statementImagesOff", "mailStatement under a logo (capture with " &
+    "images off).", statementImagesOffDoc, false),
+  story("statementDark", "mailStatement in its dark colours.",
+    statementDarkDoc, true),
+  story("statementInContext", "mailStatement on a tinted band between a " &
+    "usage meter and a button.", statementInContextDoc, false),
 ]
 
 proc dataGroup(name: string): string =
   for prefix in ["keyValue", "lineItems", "statTiles", "stepper",
-      "timeline", "event"]:
+      "timeline", "event", "usageMeter", "statement"]:
     if name.startsWith(prefix):
       return prefix
   name

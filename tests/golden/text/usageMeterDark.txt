@@ -1,0 +1,21 @@
+Your usage, dark
+================
+
+Build minutes: 1,640 of 2,000 min
+82% used
+Projected: 118% by the end of the period
+api-server: 920 min
+web-frontend: 540 min
+docs-site: 180 min
+
+Requests: 41,000 of 100,000
+41% used
+Projected: 62% by the end of the period
+
+Seats: 12 of 10
+120% used
+
+Log retention: 7 of 30 days
+23% used
+
+Acme Inc., 1 Example Street, Springfield

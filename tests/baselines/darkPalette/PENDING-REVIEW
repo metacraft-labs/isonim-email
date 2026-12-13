@@ -1,0 +1,5 @@
+2026-12-13: the usage meter (its attribution rows and a projection past
+the limit) and the statement were added to this reference email, so
+every capture changed; these baselines predate both. Recapture the
+matrix, review darkPalette's captures, then approve them with
+`just email-capture-ci --update-baselines --approve darkPalette`.

@@ -1,0 +1,17 @@
+[Acme]
+
+Your usage
+==========
+
+With images blocked, the logo shows its alt text above the meter; the bar is 
+drawn with cells, never an image.
+
+Build minutes: 1,640 of 2,000 min
+82% used
+Projected: 118% by the end of the period
+api-server: 920 min
+web-frontend: 540 min
+docs-site: 180 min
+
+Acme Inc., 1 Example Street, Springfield · Unsubscribe 
+(https://example.com/unsubscribe)

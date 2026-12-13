@@ -1,6 +1,7 @@
 ## isonim_email/content/data.nim — the data patterns
 ## (layout-patterns.md §4.4): `mailKeyValue`, `mailLineItems`,
-## `mailStatTiles`, `mailStepper`, `mailTimeline` and `mailEvent`.
+## `mailStatTiles`, `mailStepper`, `mailTimeline`, `mailEvent`,
+## `mailUsageMeter` and `mailStatement`.
 ##
 ## - `mailKeyValue(caption, total_row)` holding `mailKeyValueRow(label,
 ##   emphasis)`s, each holding its value: a `mailTable` (a real table:
@@ -38,6 +39,21 @@
 ##   screen readers and the text part) beside the details, the full date
 ##   line, the location and the calendar links; without `date_text`,
 ##   `E-PATTERN-MISSING-TEXT` (P1).
+## - `mailUsageMeter(label, used, limit, value, status, projected,
+##   projection, tone, warn_at, rows_caption)` holding
+##   `mailUsageRow(label, emphasis)`s, each holding its value: the label
+##   and the value on one line above a bar, its special lowering (a
+##   fixed one-row table of painted cells, the used part in the tone, the
+##   projection an outline drawn with cell borders, the rest the track,
+##   so Word draws it too, square-ended), the status and projection
+##   lines under it, and the attribution rows as a key-value table. Its
+##   text part is those lines, the rows as `label: value`.
+## - `mailStatement(caption, period, opening, opening_label, closing,
+##   closing_label, note)` holding `mailStatementLine(label, detail,
+##   emphasis)`s, each holding its amount: the period line, then the
+##   amounts as key-value rows (the opening balance first, the closing
+##   balance the total row), then the note. Its text part is those
+##   lines, each amount as `label: amount`.
 ##
 ## Item elements other than `mailStep` are read and placed by their
 ## pattern (`defineMailItem`): they never reach the output themselves.
@@ -124,6 +140,61 @@ type
     outlook_label*: string = "Outlook"
     ics_label*: string = "Apple Calendar (.ics)"
 
+  UsageMeterProps* = object
+    ## `mailUsageMeter` (layout-patterns.md §4.4). The numbers draw the
+    ## bar; the strings say what it shows, as the author formats them.
+    label*: string
+      ## What is metered (required).
+    used*: float
+      ## The amount used, in the meter's unit (≥ 0).
+    limit*: float
+      ## The allowance, in the same unit (> 0, required).
+    value*: string
+      ## The usage in words, `1,640 of 2,000 min` (required).
+    status*: string
+      ## The line under the bar; by default `{n}% used`.
+    projected*: float
+      ## The amount expected at the period's end (≥ used); 0 for none.
+    projection*: string
+      ## The projection's line; by default
+      ## `Projected: {n}% by the end of the period`.
+    tone*: string = "auto"
+      ## auto, primary, neutral, info, success, warning or danger.
+    warn_at*: float = 80.0
+      ## The percentage of the limit from which `auto` is warning.
+    rows_caption*: string
+      ## The attribution rows' caption; by default `{label} by source`.
+
+  UsageRowProps* = object
+    ## `mailUsageRow`, an attribution row of `mailUsageMeter`: what one
+    ## source used, its value its content.
+    label*: string
+    emphasis*: bool
+
+  StatementProps* = object
+    ## `mailStatement` (layout-patterns.md §4.4): the amounts as
+    ## key-value rows, as the author formats them.
+    caption*: string      ## the rows' caption (required)
+    period*: string       ## the period line, `1–30 November 2026`
+    opening*: string      ## the opening balance; "" for none
+    opening_label*: string = "Opening balance"
+    closing*: string      ## the closing balance (required): the total row
+    closing_label*: string = "Closing balance"
+    note*: string         ## a line under the rows
+
+  StatementLineProps* = object
+    ## `mailStatementLine`, an item of `mailStatement`: a charge, a
+    ## payment or a credit, its amount its content.
+    label*: string
+    detail*: string       ## a second line under the label (a date, a reference)
+    emphasis*: bool
+
+  MeterPart* = enum
+    ## A segment of a usage meter's bar.
+    mpUsed   ## the amount used, in the tone
+    mpAhead  ## the projection beyond it: an outline in the tone
+    mpRest   ## the rest of the allowance: the track
+
 const
   shortValueChars* = 20
     ## A key-value value this short (an amount) does not wrap.
@@ -159,11 +230,26 @@ const
   stepConnectorRowPx = 16
     ## The vertical form: the track's halves beside the 2px connector,
     ## and the connector's row height between two steps.
+  meterBarPx* = 8
+    ## A usage meter's bar height.
+  meterOutlinePx* = 2
+    ## The projection's outline.
+  meterLeastBp* = 100
+    ## The narrowest segment a bar draws, in hundredths of a percent of
+    ## its width (1%): a segment that exists is never narrower, so every
+    ## client draws it.
+  meterTrack* = "color.border.subtle"
+    ## The bar's track: the allowance not used.
+  meterTones* = ["auto", "primary", "neutral", "info", "success", "warning",
+    "danger"]
+    ## A usage meter's tones.
 
 defineMailItem(mailKeyValueRow, "mailKeyValue", KeyValueRowProps)
 defineMailItem(mailLineItem, "mailLineItems", LineItemProps)
 defineMailItem(mailStat, "mailStatTiles", StatProps)
 defineMailItem(mailTimelineEvent, "mailTimeline", TimelineEventProps)
+defineMailItem(mailUsageRow, "mailUsageMeter", UsageRowProps)
+defineMailItem(mailStatementLine, "mailStatement", StatementLineProps)
 
 proc textOf(n: EmailNode): string =
   if n.kind == enText:
@@ -217,9 +303,11 @@ proc border(ctx: ExpandCtx; node: EmailNode; side = "";
 
 proc keyValueTable(ctx: ExpandCtx; n: EmailNode; caption: string;
     rows: seq[tuple[label: string; value: seq[EmailNode];
-      emphasis: bool]]; totalRow: bool): EmailNode =
+      emphasis: bool]]; totalRow: bool;
+    details: openArray[string] = []): EmailNode =
   ## The key-value data table: one row per entry, the label a row
-  ## header, the value end-aligned.
+  ## header, the value end-aligned. `details[i]`, when given, is row
+  ## `i`'s second line under its label (`type.small`, regular).
   result = el(ctx, n, "mailTable", attrs = [("caption", caption.strip()),
     ("mobile", "keep")], styles = [("border", "none")])
   let table = el(ctx, n, "table")
@@ -239,6 +327,14 @@ proc keyValueTable(ctx: ExpandCtx; n: EmailNode; caption: string;
       # A short label keeps its line: a wide value (a nested table)
       # would otherwise squeeze it into a column of letters.
       ctx.r.setStyle(th, "white-space", "nowrap")
+    if i < details.len and details[i].strip().len > 0:
+      # The second line: after a break (Word keeps a `br` where it may
+      # drop a span's `display`), free to wrap under a label that keeps
+      # its line, smaller and regular in the label's colour.
+      let d = el(ctx, n, "span", styles = [("font-weight", "400"),
+        ("white-space", "normal")], text = details[i].strip())
+      useType(ctx, d, "type.small")
+      add(ctx, th, el(ctx, n, "br"), d)
     let td = el(ctx, n, "td", attrs = [("align", stop)],
       styles = [("padding", pad & " 0 6px"), ("text-align", stop),
         ("font-weight", if bold: "700" else: "400")])
@@ -1105,6 +1201,371 @@ proc eventDegradations(n: EmailNode; p: EventProps;
   if view.word:
     result.add("Word draws the date tile's corners square (R-TBL-16)")
 
+# --- mailUsageMeter -------------------------------------------------------------
+
+proc finite(x: float): bool =
+  x.classify notin {fcNan, fcInf, fcNegInf}
+
+proc wholePercent*(x: float): string =
+  ## A percentage for a line of text: a whole number, `<1` for a sliver
+  ## above nothing and `99` just below the limit (never `100` before it).
+  if x <= 0.0:
+    return "0"
+  if x < 1.0:
+    return "<1"
+  if x < 100.0 and x >= 99.5:
+    return "99"
+  $int(round(x))
+
+proc meterTone*(p: UsageMeterProps): string =
+  ## The tone a meter is drawn in: its own, or under `auto` danger at
+  ## the limit, warning from `warn_at` percent of it (or when the
+  ## projection passes it), primary below.
+  let tone = p.tone.strip().toLowerAscii()
+  if tone != "auto":
+    return tone
+  if p.used >= p.limit:
+    "danger"
+  elif p.used / p.limit * 100.0 >= p.warn_at or p.projected > p.limit:
+    "warning"
+  else:
+    "primary"
+
+proc meterColour*(tone: string): string =
+  ## The theme key of a tone's bar.
+  case tone
+  of "primary": "color.accent.primary"
+  of "neutral": "color.text.secondary"
+  else: "color.status." & tone
+
+proc meterParts*(used, limit, projected: float):
+    seq[tuple[part: MeterPart; bp: int]] =
+  ## The bar's segments from its start, in hundredths of a percent of
+  ## its width, summing to 10000: the used part (up to the limit), the
+  ## projection beyond it (up to the limit), the rest of the allowance.
+  ## A segment that exists is at least `meterLeastBp` wide, taken from
+  ## the widest other one: the bar never hides a sliver of use, a
+  ## projection just above it or the last of the allowance.
+  let u = int(round(clamp(used / limit, 0.0, 1.0) * 10000.0))
+  let ahead = projected > used
+  let e = if ahead: int(round(clamp(projected / limit, 0.0, 1.0) * 10000.0))
+    else: u
+  var w = [u, e - u, 10000 - e]
+  let exists = [used > 0.0, ahead and used < limit,
+    max(used, projected) < limit]
+  for i in 0 .. 2:
+    if exists[i] and w[i] < meterLeastBp:
+      let need = meterLeastBp - w[i]
+      var widest = -1
+      for j in 0 .. 2:
+        if j != i and (widest < 0 or w[j] > w[widest]):
+          widest = j
+      w[widest] -= need
+      w[i] = meterLeastBp
+  for i, part in [mpUsed, mpAhead, mpRest]:
+    if w[i] > 0:
+      result.add((part, w[i]))
+
+proc bpPercent*(bp: int): string =
+  ## Hundredths of a percent as a width: `8235` is `82.35%`, `8200`
+  ## `82%`.
+  result = $(bp div 100)
+  let frac = bp mod 100
+  if frac != 0:
+    result.add('.')
+    if frac mod 10 == 0:
+      result.add($(frac div 10))
+    else:
+      if frac < 10:
+        result.add('0')
+      result.add($frac)
+  result.add('%')
+
+proc meterBar(ctx: ExpandCtx; n: EmailNode;
+    parts: seq[tuple[part: MeterPart; bp: int]]; tone: string): EmailNode =
+  ## The bar: one row of painted cells in a fixed table (R-TBL-01 admits
+  ## a meter's), from the start side, hidden from screen readers (the
+  ## lines beside it say what it shows). The used part is the tone's
+  ## colour; the projection an outline in it, drawn with the cell's
+  ## borders around the track (a border is what Word draws and what a
+  ## client's own dark recolouring keeps visible); the rest the track.
+  ## The ends are rounded where `border-radius` applies (square in
+  ## Word, R-TBL-16).
+  result = layoutTable(ctx, n, [("table-layout", "fixed"),
+    ("border-collapse", "separate !important")])
+  ctx.r.setAttribute(result, "aria-hidden", "true")
+  let rtl = isRtl(n)
+  let startCorner = if rtl: "right" else: "left"
+  let endCorner = if rtl: "left" else: "right"
+  let colour = meterColour(tone)
+  let r = $(meterBarPx div 2) & "px"
+  let tr = el(ctx, n, "tr")
+  for i, (part, bp) in parts:
+    let w = bpPercent(bp)
+    let h = if part == mpAhead: meterBarPx - 2 * meterOutlinePx
+      else: meterBarPx
+    let cell = spacerCell(ctx, n, [("width", w), ("height", $h)],
+      [("width", w), ("height", $h & "px")])
+    case part
+    of mpUsed:
+      paint(ctx, cell, "background-color", colour)
+    of mpRest:
+      paint(ctx, cell, "background-color", meterTrack)
+    of mpAhead:
+      paint(ctx, cell, "background-color", meterTrack)
+      var sides = @["top", "bottom", endCorner]
+      if i == 0:
+        sides.add(startCorner)
+      for side in sides:
+        border(ctx, cell, side, $meterOutlinePx & "px", colour)
+    if i == 0:
+      ctx.r.setStyle(cell, "border-top-" & startCorner & "-radius", r)
+      ctx.r.setStyle(cell, "border-bottom-" & startCorner & "-radius", r)
+    if i == parts.high:
+      ctx.r.setStyle(cell, "border-top-" & endCorner & "-radius", r)
+      ctx.r.setStyle(cell, "border-bottom-" & endCorner & "-radius", r)
+    add(ctx, tr, cell)
+  add(ctx, result, tr)
+
+proc meterHead(ctx: ExpandCtx; n: EmailNode; label, value: string):
+    EmailNode =
+  ## The label (bold, at the start) and the value (at the end, on its
+  ## line when short) above the bar: a two-cell table with an automatic
+  ## layout (`table-layout:auto !important`: the reset's fixed layout
+  ## would give each cell half the row), so the value takes its width
+  ## and the label the rest. Without a value (P1's error) the label is
+  ## alone.
+  result = layoutTable(ctx, n, [("table-layout", "auto !important")])
+  let tr = el(ctx, n, "tr")
+  let start = startSide(n)
+  let stop = endSide(n)
+  let a = el(ctx, n, "td", attrs = [("align", start), ("valign", "bottom")],
+    styles = [("padding", "0"), ("text-align", start),
+      ("vertical-align", "bottom"), ("font-weight", "700")], text = label)
+  add(ctx, tr, a)
+  if value.len > 0:
+    let b = el(ctx, n, "td", attrs = [("align", stop), ("valign", "bottom")],
+      styles = [("padding", if start == "left": "0 0 0 16px"
+        else: "0 16px 0 0"), ("text-align", stop),
+        ("vertical-align", "bottom")], text = value)
+    if value.runeLen <= shortValueChars:
+      # The usage never breaks ("1,640 of 2,000 min"); a longer one
+      # wraps rather than widen the row past a phone.
+      ctx.r.setStyle(b, "white-space", "nowrap")
+    add(ctx, tr, b)
+  add(ctx, result, tr)
+
+proc usageMeterExpand(n: EmailNode; p: UsageMeterProps;
+    ctx: ExpandCtx): EmailNode =
+  let label = required(n, p.label, "a label", "a meter says what it " &
+    "measures")
+  # The usage in words is the bar's text alternative: without it, P1's
+  # `E-PATTERN-MISSING-TEXT` (`passes/validate.nim`).
+  let value = p.value.strip()
+  for (name, x) in [("used", p.used), ("limit", p.limit),
+      ("projected", p.projected), ("warn_at", p.warn_at)]:
+    if not finite(x):
+      raise newException(PatternError, "mailUsageMeter " & name & " = " &
+        $x & " is not a number")
+  if p.limit <= 0.0:
+    raise newException(PatternError, "mailUsageMeter limit = " & $p.limit &
+      " is not above 0: a meter measures use against an allowance")
+  if p.used < 0.0:
+    raise newException(PatternError, "mailUsageMeter used = " & $p.used &
+      " is below 0")
+  if p.projected < 0.0 or (p.projected > 0.0 and p.projected < p.used):
+    raise newException(PatternError, "mailUsageMeter projected = " &
+      $p.projected & " is below used = " & $p.used & ": a projection " &
+      "to the period's end is at least what is used")
+  if p.warn_at <= 0.0 or p.warn_at > 100.0:
+    raise newException(PatternError, "mailUsageMeter warn_at = " &
+      $p.warn_at & " is not a percentage above 0, up to 100")
+  discard oneOf(n, p.tone, "tone", meterTones)
+  let items = slotOf(n, ["mailUsageRow"], "mailUsageRow items")
+  var rows: seq[tuple[label: string; value: seq[EmailNode];
+    emphasis: bool]] = @[]
+  for it in items:
+    let rp = readProps[UsageRowProps](it)
+    let rl = required(it, rp.label, "a label", "a row says which source " &
+      "used it")
+    let v = slot(it)
+    var spoken = ""
+    for x in v:
+      spoken.add(plainText(x))
+    if spoken.strip().len == 0:
+      raise newException(PatternError, "mailUsageRow \"" & rl & "\" needs " &
+        "its value: a row says how much its source used")
+    rows.add((rl, v, rp.emphasis))
+  for it in items:
+    ctx.r.removeChild(n, it)
+  let pct = p.used / p.limit * 100.0
+  let status = if p.status.strip().len > 0: p.status.strip()
+    else: wholePercent(pct) & "% used"
+  let projection =
+    if p.projection.strip().len > 0: p.projection.strip()
+    elif p.projected > 0.0: "Projected: " &
+      wholePercent(p.projected / p.limit * 100.0) &
+      "% by the end of the period"
+    else: ""
+  let tone = meterTone(p)
+  let stack = el(ctx, n, "mailStack", styles = [("gap", "tok:space.2")])
+  add(ctx, stack, meterHead(ctx, n, label, value))
+  add(ctx, stack, meterBar(ctx, n, meterParts(p.used, p.limit,
+    p.projected), tone))
+  var said = @[status]
+  if projection.len > 0:
+    said.add(projection)
+  # In the text's own colour, not the secondary grey: these lines carry
+  # the figures, and that grey reads below 4.5:1 under the inversion
+  # models (as the footer's text, layout-patterns.md §4.1).
+  let lines = linesPara(ctx, n, said)
+  ctx.r.setStyle(lines, "margin", "0")
+  useType(ctx, lines, "type.small")
+  add(ctx, stack, lines)
+  var text = @[if value.len > 0: label & ": " & value else: label]
+  for s in said:
+    text.add(s)
+  if rows.len > 0:
+    let caption = if p.rows_caption.strip().len > 0: p.rows_caption.strip()
+      else: label & " by source"
+    for l in keyValueLines(rows):
+      text.add(l)
+    add(ctx, stack, keyValueTable(ctx, n, caption, rows, totalRow = false))
+  htmlAndText(ctx, n, stack, [linesPara(ctx, n, text)])
+
+proc usageMeterExpected(n: EmailNode; p: UsageMeterProps;
+    view: BriefView): seq[string] =
+  var rows: seq[string] = @[]
+  for c in slot(n):
+    if c.kind == enElement:
+      rows.add(quoted(c.attrs.getOrDefault("label", "")))
+  if p.limit <= 0.0 or not finite(p.limit) or not finite(p.used):
+    return @["Usage meter " & quoted(p.label) & ": refused (no limit)."]
+  let tone = meterTone(p)
+  let colour = case tone
+    of "primary": "the accent colour (blue)"
+    of "neutral": "grey"
+    of "info": "the info colour (blue)"
+    of "success": "green"
+    of "warning": "amber"
+    else: "red"
+  let pct = p.used / p.limit * 100.0
+  let filled = if pct >= 100.0: "filled to its end" else: "filled " &
+    wholePercent(pct) & "% from the " & startSide(n) & " side"
+  let ahead = p.projected > p.used and p.used < p.limit
+  result.add("Usage meter " & quoted(p.label) & ": the label in bold at " &
+    "the " & startSide(n) & " and " & quoted(p.value) & " at the " &
+    endSide(n) & " of one line, above a thin bar " & filled & " in " &
+    colour & " on a light grey track" &
+    (if ahead: ", then an outline in the same colour from there to " &
+      (if p.projected >= p.limit: "the bar's end" else:
+        wholePercent(p.projected / p.limit * 100.0) & "%") &
+      " (the projection)" else: "") &
+    "; under it, in smaller text, the status line" &
+    (if p.projection.strip().len > 0 or p.projected > 0.0:
+      " and the projection line" else: "") & ".")
+  if rows.len > 0:
+    result.add("Under the meter, " & $rows.len & " attribution rows (" &
+      rows.join(", ") & "), each label at the " & startSide(n) &
+      " and its value on the same line at the " & endSide(n) & " edge.")
+
+proc usageMeterDegradations(n: EmailNode; p: UsageMeterProps;
+    view: BriefView): seq[string] =
+  if view.word:
+    result.add("Word draws the bar's ends square (R-TBL-16)")
+
+# --- mailStatement --------------------------------------------------------------
+
+proc statementExpand(n: EmailNode; p: StatementProps;
+    ctx: ExpandCtx): EmailNode =
+  # The rows' caption: without one, the data table's own
+  # `E-A11Y-TABLE-CAPTION` (R-A11Y-02), as `mailKeyValue`'s.
+  let caption = p.caption.strip()
+  let closing = required(n, p.closing, "a closing balance", "a statement " &
+    "ends on what the account holds or owes")
+  # The labels are never empty: an empty attribute keeps the default.
+  let closingLabel = p.closing_label.strip()
+  let items = slotOf(n, ["mailStatementLine"], "mailStatementLine items")
+  var rows: seq[tuple[label: string; value: seq[EmailNode];
+    emphasis: bool]] = @[]
+  var details: seq[string] = @[]
+  if p.opening.strip().len > 0:
+    rows.add((p.opening_label.strip(),
+      @[ctx.r.createTextNode(p.opening.strip())], false))
+    details.add("")
+  for it in items:
+    let lp = readProps[StatementLineProps](it)
+    let ll = required(it, lp.label, "a label", "a line says what was " &
+      "charged, paid or credited")
+    let v = slot(it)
+    var spoken = ""
+    for x in v:
+      spoken.add(plainText(x))
+    if spoken.strip().len == 0:
+      raise newException(PatternError, "mailStatementLine \"" & ll &
+        "\" needs its amount")
+    rows.add((ll, v, lp.emphasis))
+    details.add(lp.detail.strip())
+  for it in items:
+    ctx.r.removeChild(n, it)
+  rows.add((closingLabel, @[ctx.r.createTextNode(closing)], false))
+  details.add("")
+  var text: seq[string] = @[]
+  if p.period.strip().len > 0:
+    text.add(p.period.strip())
+  for i, row in rows:
+    var v = ""
+    for x in row.value:
+      let t = plainText(x)
+      if t.len > 0:
+        if v.len > 0:
+          v.add(' ')
+        v.add(t)
+    text.add(row.label & (if details[i].len > 0: " (" & details[i] & ")"
+      else: "") & ": " & v)
+  if p.note.strip().len > 0:
+    text.add(p.note.strip())
+  let table = keyValueTable(ctx, n, caption, rows, totalRow = true, details)
+  proc small(s: string): EmailNode =
+    # The text's own colour, as the meter's lines (`usageMeterExpand`).
+    result = el(ctx, n, "p", styles = [("margin", "0")], text = s)
+    useType(ctx, result, "type.small")
+  var html = table
+  if p.period.strip().len > 0 or p.note.strip().len > 0:
+    html = el(ctx, n, "mailStack", styles = [("gap", "tok:space.2")])
+    if p.period.strip().len > 0:
+      add(ctx, html, small(p.period.strip()))
+    add(ctx, html, table)
+    if p.note.strip().len > 0:
+      add(ctx, html, small(p.note.strip()))
+  htmlAndText(ctx, n, html, [linesPara(ctx, n, text)])
+
+proc statementExpected(n: EmailNode; p: StatementProps;
+    view: BriefView): seq[string] =
+  var labels: seq[string] = @[]
+  if p.opening.strip().len > 0:
+    labels.add(quoted(p.opening_label))
+  for c in slot(n):
+    if c.kind == enElement:
+      labels.add(quoted(c.attrs.getOrDefault("label", "")))
+  labels.add(quoted(p.closing_label))
+  var detailed = false
+  for c in slot(n):
+    if c.kind == enElement and
+        c.attrs.getOrDefault("detail", "").strip().len > 0:
+      detailed = true
+  @["Statement: " &
+    (if p.period.strip().len > 0: "the period " & quoted(p.period) &
+      " in smaller text, then " else: "") &
+    $labels.len & " rows (" & labels.join(", ") & "), each label at the " &
+    startSide(n) & " and its amount on the same line at the " & endSide(n) &
+    " edge, never stacked, an amount never wrapped" &
+    (if detailed: "; a line's detail in smaller text under its label"
+     else: "") & "; the last row, " & quoted(p.closing_label) & " " &
+    quoted(p.closing) & ", bold under a thin rule" &
+    (if p.note.strip().len > 0: "; then the note " & quoted(p.note) &
+      " in smaller text" else: "") & "."]
+
 # --- Registration -------------------------------------------------------------------
 
 defineMailPattern(mailKeyValue, KeyValueProps, keyValueExpand,
@@ -1126,3 +1587,7 @@ defineMailPattern(mailTimeline, TimelineProps, timelineExpand,
   timelineExpected, timelineDegradations)
 defineMailPattern(mailEvent, EventProps, eventExpand, eventExpected,
   eventDegradations)
+defineMailPattern(mailUsageMeter, UsageMeterProps, usageMeterExpand,
+  usageMeterExpected, usageMeterDegradations)
+defineMailPattern(mailStatement, StatementProps, statementExpand,
+  statementExpected, noLines[StatementProps])

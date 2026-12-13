@@ -206,6 +206,19 @@ proc samples(): OrderedTable[string, Sample] =
       ("date_text", "Tuesday, 14 October 2026, 18:00 CEST"),
       ("google", "https://example.com/g")])
     discard r.el(e, "h2", text = "Launch")
+  result["mailUsageMeter"] = proc(r: EmailRenderer; s: EmailNode) =
+    # A projection (the outline cell) and attribution rows (a data
+    # table under the bar).
+    let m = r.el(s, "mailUsageMeter", [("label", "Build minutes"),
+      ("used", "1640"), ("limit", "2000"), ("projected", "1900"),
+      ("value", "1,640 of 2,000 min")])
+    discard r.el(m, "mailUsageRow", [("label", "api")], text = "920 min")
+  result["mailStatement"] = proc(r: EmailRenderer; s: EmailNode) =
+    let st = r.el(s, "mailStatement", [("caption", "November"),
+      ("period", "1–30 November 2026"), ("opening", "$0.00"),
+      ("closing", "$12.40")])
+    discard r.el(st, "mailStatementLine", [("label", "Pro plan"),
+      ("detail", "1 November 2026")], text = "$12.40")
   result["mailButtonGroup"] = proc(r: EmailRenderer; s: EmailNode) =
     for stack in ["false", "true"]:
       let g = r.el(s, "mailButtonGroup", [("stack_on_mobile", stack)])
@@ -258,15 +271,16 @@ const
     ## The structure and media patterns (layout-patterns.md §4.1, §4.2).
   partB = ["mailCard", "mailCallout", "mailCodeBlock", "codeInline",
     "mailQuote", "mailKeyValue", "mailLineItems", "mailStatTiles",
-    "mailStepper", "mailStep", "mailTimeline", "mailEvent"]
+    "mailStepper", "mailStep", "mailTimeline", "mailEvent",
+    "mailUsageMeter", "mailStatement"]
     ## The containers and data patterns (layout-patterns.md §4.3, §4.4).
   partC = ["mailButtonGroup", "mailBadge", "mailAvatarName",
     "mailDividerLabel", "mailCoupon", "mailRatingScale", "mailSecurityCode",
     "mailAppBadges"]
     ## The actions and inline items (layout-patterns.md §4.5; the social
     ## row is `mailSocial`).
-  specialLowering = ["mailStepper", "mailTimeline", "mailDividerLabel",
-    "mailBadge"]
+  specialLowering = ["mailStepper", "mailTimeline", "mailUsageMeter",
+    "mailDividerLabel", "mailBadge"]
     ## The patterns whose expansion writes its own layout table (their
     ## special lowering, R-TBL-01); every other table in an expansion is
     ## a data table's (`mailTable`).

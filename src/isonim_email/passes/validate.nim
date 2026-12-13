@@ -26,7 +26,8 @@
 ## `mailStepper` of more than five steps (`E-PATTERN-STEPPER-LONG`), and
 ## a mandatory text alternative that is missing (`E-PATTERN-MISSING-TEXT`):
 ## a `mailCountdown`'s deadline text, a `mailStepper`'s status (its
-## `current` step and that step's label) and a `mailEvent`'s date line.
+## `current` step and that step's label), a `mailEvent`'s date line and a
+## `mailUsageMeter`'s value.
 ##
 ## `mailRaw` (R-RAW-01…04): every use is reported once as `I-RAW-USED`,
 ## and each of its payloads is read by `raw.nim`: markup that would
@@ -229,7 +230,8 @@ proc checkContentPatterns(node: EmailNode; diags: var seq[EmailDiagnostic]) =
   ## navigation of more than five links (`W-PATTERN-NAV-LONG`), a stepper
   ## of more than five steps (`E-PATTERN-STEPPER-LONG`), and a countdown
   ## without its deadline in text, a stepper whose status cannot be
-  ## written or an event without its date line (`E-PATTERN-MISSING-TEXT`).
+  ## written, an event without its date line or a usage meter without
+  ## its value (`E-PATTERN-MISSING-TEXT`).
   ## Read from the pattern element, whose props stay on it, and from
   ## its expansion (the links are `mailNavLink`s there).
   case node.tag
@@ -290,6 +292,17 @@ proc checkContentPatterns(node: EmailNode; diags: var seq[EmailDiagnostic]) =
           "decoration, hidden from screen readers and the text part, so " &
           "the full date and time must be written out (\"Tuesday, 14 " &
           "October 2026, 18:00–20:00 CEST\") (layout-patterns.md §4.4)",
+        origin: node.origin))
+  of "mailUsageMeter":
+    let value = node.attrs.getOrDefault("value",
+      node.styles.getOrDefault("value", "")).strip()
+    if value.len == 0:
+      diags.add(EmailDiagnostic(severity: sevError,
+        code: codePatternMissingText,
+        message: "mailUsageMeter without value: the bar is decoration, " &
+          "hidden from screen readers and the text part, so the usage " &
+          "must be written out (\"1,640 of 2,000 min\") " &
+          "(layout-patterns.md §4.4)",
         origin: node.origin))
   of "mailCountdown":
     let deadline = node.attrs.getOrDefault("deadline_text",
@@ -516,7 +529,7 @@ proc validate*(root: EmailNode): seq[EmailDiagnostic] =
         not hrefCheckedAbove(node):
       checkHref(node, result)
     if node.kind == enElement and node.tag in ["mailNavLinks",
-        "mailCountdown", "mailStepper", "mailEvent"]:
+        "mailCountdown", "mailStepper", "mailEvent", "mailUsageMeter"]:
       checkContentPatterns(node, result)
     if node.kind == enElement and node.tag == "mailIf":
       checkIf(node, result)

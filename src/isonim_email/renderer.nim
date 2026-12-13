@@ -249,6 +249,12 @@ proc setAttribute*(r: EmailRenderer; node: EmailNode; name: string;
   ## stored as `true` or `false`, the form every reader compares with.
   node.attrs[name] = $value
 
+proc setAttribute*(r: EmailRenderer; node: EmailNode; name: string;
+                   value: float) =
+  ## A number prop written bare (`mailUsageMeter(used = 12.5)`): stored
+  ## as its decimal text (`12.5`), the form `readProps` parses.
+  node.attrs[name] = $value
+
 proc removeAttribute*(r: EmailRenderer; node: EmailNode; name: string) =
   node.attrs.del(name)
 

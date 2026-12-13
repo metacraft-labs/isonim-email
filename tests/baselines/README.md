@@ -76,3 +76,6 @@ pending: Tier-1 hashes it on every run.
   capture tooling's fixtures); their baselines were deleted. Of the
   90 PNGs recorded, `digestNearBudget`'s three mobile ones were then
   dropped as over the file limit (see "Excluded variants"), leaving 87.
+- `darkPalette` awaits re-approval since 2026-12-13 (its
+  `PENDING-REVIEW` marker): the usage meter and the statement were added
+  to it, so its recorded captures no longer show the whole message.

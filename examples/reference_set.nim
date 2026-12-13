@@ -452,7 +452,9 @@ proc darkPalette*(): TransactionalLayoutProps =
   ## Every colour token of the theme, rendered under `darkMode =
   ## designed`: the surfaces, the three text colours, the border, the
   ## accent and its label, the link, and each status colour with its
-  ## background.
+  ## background. The month's usage (a meter with its attribution rows
+  ## and a projection past the limit) and the plan's last statement sit
+  ## with the week's figures.
   TransactionalLayoutProps(
     frame: acme("Your workspace this week", "Builds, deploys and alerts, " &
       "in your colours after dark."),
@@ -485,6 +487,15 @@ proc darkPalette*(): TransactionalLayoutProps =
       r.keyValue(parent, "This week", [LayoutRow(label: "Builds",
         value: "12"), LayoutRow(label: "Deploys", value: "4"),
         LayoutRow(label: "Alerts", value: "1")])
+      let minutes = r.node(parent, "mailUsageMeter", [("label",
+        "Build minutes this month"), ("used", "1640"), ("limit", "2000"),
+        ("projected", "2280"), ("value", "1,640 of 2,000 min"),
+        ("projection", "Projected: 2,280 min by 31 October, 280 over " &
+          "the plan")])
+      for (project, used) in [("web", "920 min"), ("api", "540 min"),
+          ("docs", "180 min")]:
+        discard r.node(minutes, "mailUsageRow", [("label", project)],
+          text = used)
       let cb = r.node(parent, "mailCodeBlock")
       r.appendChild(cb, r.createTextNode("$ acme status\nweb  healthy\n" &
         "db-2 disk 82%"))
@@ -493,6 +504,16 @@ proc darkPalette*(): TransactionalLayoutProps =
         ("cta", "Manage plan"), ("cta_href", "https://example.com/plan")])
       discard r.node(card, "p", text = "Team plan, 5 seats, renews on " &
         "1 November.")
+      let statement = r.node(parent, "mailStatement", [("caption",
+        "Statement for September"), ("period", "1–30 September 2026"),
+        ("opening", "$0.00"), ("closing", "$0.00"),
+        ("note", "Nothing to pay: the card ending 4242 was charged.")])
+      for (label, detail, amount) in [("Team plan, 5 seats",
+          "1 September 2026", "$95.00"), ("Build minutes over the plan",
+          "120 min at $0.05", "$6.00"), ("Payment received",
+          "Card ending 4242, 2 September 2026", "−$101.00")]:
+        discard r.node(statement, "mailStatementLine", [("label", label),
+          ("detail", detail)], text = amount)
       let note = r.node(parent, "p", styles = [("margin", "0")])
       r.setStyle(note, "color", tok"color.text.secondary")
       r.appendChild(note, r.createTextNode("Read the "))

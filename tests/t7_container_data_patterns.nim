@@ -3,14 +3,16 @@
 ## diagnostics (layout-patterns.md §4.3: `mailCard`, `mailCallout`,
 ## `mailCodeBlock`, `codeInline`, `mailQuote`; §4.4: `mailKeyValue`,
 ## `mailLineItems`, `mailStatTiles`, `mailStepper`, `mailTimeline`,
-## `mailEvent`), and the checks they brought: text on its own element's
-## background, the stepper's and timeline's own tables (R-TBL-01) and
-## their visually hidden status line.
+## `mailEvent`, `mailUsageMeter`, `mailStatement`), and the checks they
+## brought: text on its own element's background, the stepper's,
+## timeline's and usage meter's own tables (R-TBL-01), their visually
+## hidden status line, and a meter's colours against its track in both
+## schemes (non-text contrast, 3:1).
 ##
 ## Every test renders a hand-built tree through the full pipeline
 ## (`renderTree`). Backend-independent (tree building + pure passes), so
 ## `just test` also runs it on JS. No test doubles.
-import std/[sequtils, strutils, tables, unittest]
+import std/[algorithm, sequtils, strutils, tables, unittest]
 import isonim_email
 from isonim_email/style/metrics import measureText
 
@@ -675,6 +677,476 @@ suite "mailEvent":
     check res.semantic.find("mailEvent").find("mailSidebar").attrs[
       "fixed"] == "64px"
     check codeVocabBadValue in codesOf(eventDoc([("day", "")]).diagnostics)
+
+# --- mailUsageMeter ---------------------------------------------------------------
+
+proc meterDoc(attrs: openArray[(string, string)];
+    rows: openArray[(string, string)] = []; rtl = false;
+    t = defaultTarget()): RenderedEmail =
+  ## A meter of build minutes: its label and value, `attrs` added.
+  let r = EmailRenderer()
+  let (doc, s) = r.newDoc(rtl)
+  var a = @[("label", "Build minutes"), ("value", "1,000 of 2,000 min")]
+  for x in attrs:
+    a.add(x)
+  let m = r.el(s, "mailUsageMeter", a)
+  for (label, value) in rows:
+    discard r.el(m, "mailUsageRow", [("label", label)], text = value)
+  renderTree(doc, target = t)
+
+proc barCells(res: RenderedEmail): seq[EmailNode] =
+  ## The cells of the meter's bar: the row of its `aria-hidden` table.
+  let m = res.semantic.find("mailUsageMeter")
+  if m == nil:
+    return
+  for t in m.all("table"):
+    if t.attrs.getOrDefault("aria-hidden") == "true":
+      for td in t.all("td"):
+        result.add(td)
+
+proc colourOf(t: EmailTheme; key: string; dark: bool): Rgba =
+  ## A theme colour in the light or the designed dark scheme.
+  parseColor(if dark: t.darkFor(key) else: t.lightFor(key))
+
+proc parts(used, limit, projected: float): seq[(MeterPart, int)] =
+  ## `meterParts` as plain pairs.
+  meterParts(used, limit, projected).mapIt((it.part, it.bp))
+
+proc barHtml(res: RenderedEmail): string =
+  ## The bar's table in the HTML.
+  let at = res.html.find("aria-hidden=\"true\" style=\"width:100%;" &
+    "table-layout:fixed;border-collapse:separate !important;")
+  if at < 0:
+    return ""
+  let a = res.html.rfind("<table", last = at)
+  res.html[a ..< res.html.find("</table>", at) + "</table>".len]
+
+suite "mailUsageMeter":
+  test "test_usage_meter_bar_is_a_fixed_row_of_painted_cells":
+    # rule: R-TBL-01
+    # rule: R-TBL-05
+    # rule: R-TBL-16
+    # rule: R-A11Y-05
+    # rule: R-OL-09
+    let res = meterDoc([("used", "1000"), ("limit", "2000"),
+      ("projected", "1500")])
+    check res.diagnostics.len == 0
+    # Its own tables, which R-TBL-01 allows: no W-TBL-UNEXPECTED.
+    check codeTblUnexpected notin codesOf(res.diagnostics)
+    # One row of three cells from the start side: used, the projection
+    # beyond it, the rest of the allowance; their widths sum to 100%.
+    let cells = res.barCells
+    require cells.len == 3
+    check cells.mapIt(it.attrs["width"]) == @["50%", "25%", "25%"]
+    check cells.mapIt(it.attrs["height"]) == @["8", "4", "8"]
+    for td in cells:
+      # Spacer cells: hidden, sized by attribute and CSS, never empty.
+      check td.attrs["aria-hidden"] == "true"
+      check td.styles["width"] == td.attrs["width"]
+      check td.styles["height"] == td.attrs["height"] & "px"
+      check td.styles["font-size"] == "0.01px"
+      check td.styles["line-height"] == "0"
+      check td.children.len == 1 and td.children[0].kind == enText and
+        td.children[0].text == "\u00a0"
+    let bar = res.barHtml
+    require bar.len > 0
+    check bar.count("<td ") == 3
+    check "<tr>" in bar and bar.count("<tr") == 1
+    # Painted as background and `bgcolor` (Word reads the attribute):
+    # the used part in the tone (below 80%: the accent), the rest the
+    # track.
+    let tds = bar.split("<td ")[1 .. ^1]
+    check "bgcolor=\"#1f6feb\"" in tds[0]
+    check "background-color:#1f6feb;" in tds[0]
+    check "bgcolor=\"#e5e7eb\"" in tds[1] and "bgcolor=\"#e5e7eb\"" in tds[2]
+    # The projection: an outline in the tone around the track, 2px on
+    # its top, bottom and end sides (its start meets the used part), the
+    # cell 4px high so the row stays 8px.
+    check "border-top-width:2px;border-top-style:solid;" &
+      "border-top-color:#1f6feb;" in tds[1]
+    check "border-bottom-color:#1f6feb;" in tds[1]
+    check "border-right-color:#1f6feb;" in tds[1]
+    check "border-left" notin tds[1]
+    check "border-" notin tds[0].replace("border-top-left-radius", "").
+      replace("border-bottom-left-radius", "")
+    # Rounded ends (square in Word): the radius on the end cells, on a
+    # table whose borders are not collapsed.
+    check "border-top-left-radius:4px;border-bottom-left-radius:4px;" in
+      tds[0]
+    check "radius" notin tds[1]
+    check "border-top-right-radius:4px;border-bottom-right-radius:4px;" in
+      tds[2]
+    # The label and the value above the bar, in their own row: the value
+    # at the end, kept on its line.
+    check ">Build minutes</td>" in res.html
+    let value = res.html.split(">1,000 of 2,000 min</td>")[0].split(
+      "<td ")[^1]
+    check "align=\"right\"" in value and "white-space:nowrap;" in value
+    check "table-layout:auto !important;" in res.html.split(
+      ">Build minutes</td>")[0].split("<table ")[^1]
+
+  test "test_usage_meter_text_and_lines":
+    # The status and projection lines under the bar, and the text part:
+    # the label and value, then the same lines.
+    let res = meterDoc([("used", "1000"), ("limit", "2000"),
+      ("projected", "1500")])
+    check ">50% used<br>Projected: 75% by the end of the period</p>" in
+      res.html
+    check res.text.body == "Build minutes: 1,000 of 2,000 min\n" &
+      "50% used\nProjected: 75% by the end of the period\n"
+    # The lines are small type in the text's own colour: never the
+    # secondary grey, which the inversion models read below 4.5:1.
+    let lines = res.html.split(">50% used<br>")[0].split("<p ")[^1]
+    check "font-size:14px;" in lines and "color:#111827;" in lines
+    check "#4b5563" notin res.html
+    # Without a projection, one line; the author's own wording wins.
+    let plain = meterDoc([("used", "1000"), ("limit", "2000")])
+    check ">50% used</p>" in plain.html
+    check "Projected" notin plain.html
+    check plain.text.body == "Build minutes: 1,000 of 2,000 min\n50% used\n"
+    let own = meterDoc([("used", "1000"), ("limit", "2000"),
+      ("projected", "1500"), ("status", "Half of your minutes"),
+      ("projection", "About 1,500 min by 30 November")])
+    check ">Half of your minutes<br>About 1,500 min by 30 November</p>" in
+      own.html
+    check "About 1,500 min by 30 November\n" in own.text
+    # The percentage is never rounded up to the limit, or down to none.
+    check ">99% used</p>" in meterDoc([("used", "1999"),
+      ("limit", "2000")]).html
+    check "><1% used</p>" in meterDoc([("used", "1"),
+      ("limit", "2000")]).html.replace("&lt;", "<")
+    # A long value wraps rather than widen the row past a phone.
+    let long = meterDoc([("used", "1"), ("limit", "2"),
+      ("value", "1 of 2 seats on the Team plan this month")])
+    let cell = long.html.split(">1 of 2 seats on the Team plan this " &
+      "month</td>")[0].split("<td ")[^1]
+    check "white-space:nowrap" notin cell
+
+  test "test_usage_meter_attribution_rows":
+    # rule: R-A11Y-09
+    let res = meterDoc([("used", "1640"), ("limit", "2000"),
+      ("value", "1,640 of 2,000 min")], [("api-server", "920 min"),
+      ("web-frontend", "540 min"), ("docs-site", "180 min")])
+    check not hasErrors(res.diagnostics)
+    # A data table under the bar, named for screen readers after the
+    # meter; each row a row header and its value.
+    check "role=\"table\"" in res.html
+    check ">Build minutes by source</caption>" in res.html
+    check res.html.count("<th scope=\"row\"") == 3
+    check ">api-server</th>" in res.html and ">920 min</td>" in res.html
+    let barAt = res.html.find("border-collapse:separate !important;")
+    check barAt >= 0 and res.html.find(">api-server</th>") > barAt
+    # The text part: the meter's lines, then a `label: value` line per
+    # row; never the table walk's `|`.
+    check res.text.body == "Build minutes: 1,640 of 2,000 min\n82% used\n" &
+      "api-server: 920 min\nweb-frontend: 540 min\ndocs-site: 180 min\n"
+    check "|" notin res.text
+    # The author's caption; the rows hold nothing but their values.
+    let own = meterDoc([("used", "1"), ("limit", "2"),
+      ("rows_caption", "Minutes per project")], [("api", "1 min")])
+    check ">Minutes per project</caption>" in own.html
+    check own.semantic.find("mailUsageMeter").all("mailUsageRow").len == 0
+
+  test "test_usage_meter_tones":
+    # `auto`: primary below `warn_at` percent, warning from it or when
+    # the projection passes the limit, danger at the limit.
+    proc tone(used, projected: float; warnAt = 80.0;
+        own = "auto"): string =
+      meterTone(UsageMeterProps(label: "x", used: used, limit: 100.0,
+        value: "x", projected: projected, tone: own, warn_at: warnAt))
+    check tone(50.0, 0.0) == "primary"
+    check tone(79.9, 0.0) == "primary"
+    check tone(80.0, 0.0) == "warning"
+    check tone(50.0, 101.0) == "warning"
+    check tone(50.0, 100.0) == "primary"
+    check tone(100.0, 0.0) == "danger"
+    check tone(150.0, 0.0) == "danger"
+    check tone(85.0, 0.0, warnAt = 90.0) == "primary"
+    check tone(150.0, 0.0, own = "success") == "success"
+    check meterColour("primary") == "color.accent.primary"
+    check meterColour("neutral") == "color.text.secondary"
+    check meterColour("danger") == "color.status.danger"
+    # At or past the limit the bar is one cell, the tone end to end, with
+    # both ends rounded; the status says how far past.
+    let over = meterDoc([("used", "2280"), ("limit", "2000"),
+      ("projected", "2600")])
+    check not hasErrors(over.diagnostics)
+    let cells = over.barCells
+    require cells.len == 1
+    check cells[0].attrs["width"] == "100%"
+    let bar = over.barHtml
+    check "bgcolor=\"#cf222e\"" in bar
+    check "border-top-left-radius:4px;border-bottom-left-radius:4px;" &
+      "border-top-right-radius:4px;border-bottom-right-radius:4px;" in bar
+    check ">114% used<br>Projected: 130% by the end of the period</p>" in
+      over.html
+    # An explicit tone paints the bar in it.
+    check "bgcolor=\"#1a7f37\"" in meterDoc([("used", "1"), ("limit", "2"),
+      ("tone", "success")]).barHtml
+    check "bgcolor=\"#4b5563\"" in meterDoc([("used", "1"), ("limit", "2"),
+      ("tone", "neutral")]).barHtml
+
+  test "test_usage_meter_colours_stand_out_from_their_track":
+    # rule: R-DRK-04
+    # Non-text contrast (WCAG 1.4.11, 3:1): every tone's fill and
+    # outline against the track and against the card, in the light and
+    # the designed dark scheme. No lint checks a bar's colours (they
+    # carry no text), so the palette is pinned here.
+    let t = defaultTheme()
+    for tone in meterTones:
+      if tone == "auto":
+        continue
+      for dark in [false, true]:
+        let fill = colourOf(t, meterColour(tone), dark)
+        for against in [meterTrack, "color.surface.card"]:
+          let ratio = contrastRatio(fill, colourOf(t, against, dark))
+          checkpoint(tone & " on " & against & (if dark: " (dark): "
+            else: ": ") & $ratio)
+          check ratio >= 3.0
+    # Under darkMode = designed the bar's colours take their dark pairs.
+    var designedTarget = defaultTarget()
+    designedTarget.darkMode = dmDesigned
+    let res = meterDoc([("used", "1000"), ("limit", "2000"),
+      ("projected", "1500")], t = designedTarget)
+    check res.diagnostics.len == 0
+    let block3 = res.html.split("(prefers-color-scheme: dark)")[1].split(
+      "</style>")[0]
+    check "background-color:#4c8dff !important" in block3
+    check "background-color:#2f343d !important" in block3
+    check "border-top-color:#4c8dff !important" in block3
+
+  test "test_usage_meter_segments":
+    # From the start: used (up to the limit), the projection beyond it
+    # (up to the limit), the rest; in hundredths of a percent.
+    check parts(0.0, 100.0, 0.0) == @[(mpRest, 10000)]
+    check parts(50.0, 100.0, 0.0) == @[(mpUsed, 5000), (mpRest, 5000)]
+    check parts(50.0, 100.0, 75.0) == @[(mpUsed, 5000), (mpAhead, 2500),
+      (mpRest, 2500)]
+    check parts(50.0, 100.0, 150.0) == @[(mpUsed, 5000), (mpAhead, 5000)]
+    check parts(100.0, 100.0, 0.0) == @[(mpUsed, 10000)]
+    check parts(120.0, 100.0, 150.0) == @[(mpUsed, 10000)]
+    check parts(0.0, 100.0, 40.0) == @[(mpAhead, 4000), (mpRest, 6000)]
+    # The same shares of any limit.
+    check parts(1640.0, 2000.0, 1900.0) == @[(mpUsed, 8200),
+      (mpAhead, 1300), (mpRest, 500)]
+    # A segment that exists is never narrower than 1%: a sliver of use,
+    # a projection just past it, the last of the allowance.
+    check parts(0.01, 100.0, 0.0) == @[(mpUsed, meterLeastBp),
+      (mpRest, 10000 - meterLeastBp)]
+    check parts(99.99, 100.0, 0.0) == @[(mpUsed, 10000 - meterLeastBp),
+      (mpRest, meterLeastBp)]
+    check parts(50.0, 100.0, 50.2) == @[(mpUsed, 5000 - (meterLeastBp - 20)),
+      (mpAhead, meterLeastBp), (mpRest, 4980)]
+    # Every split sums to the whole bar, in order, each part at least 1%.
+    for used in [0.0, 0.004, 0.3, 1.0, 33.3, 50.0, 98.7, 99.6, 99.999,
+        100.0, 140.0]:
+      for projected in [0.0, used, used + 0.2, used + 10.0, 99.95, 100.0,
+          100.4, 250.0]:
+        if projected > 0.0 and projected < used:
+          continue
+        let split = parts(used, 100.0, projected)
+        checkpoint($used & " / " & $projected & ": " & $split)
+        check split.len > 0
+        check split.mapIt(it[1]).foldl(a + b) == 10000
+        for (part, bp) in split:
+          check bp >= meterLeastBp
+        check split.mapIt(it[0]) == split.mapIt(it[0]).deduplicate()
+        check split.mapIt(ord(it[0])).isSorted()
+        check (mpUsed in split.mapIt(it[0])) == (used > 0.0)
+    check bpPercent(8235) == "82.35%"
+    check bpPercent(8250) == "82.5%"
+    check bpPercent(8200) == "82%"
+    check bpPercent(1305) == "13.05%"
+    check bpPercent(5) == "0.05%"
+    check bpPercent(10000) == "100%"
+    check wholePercent(0.0) == "0"
+    check wholePercent(0.4) == "<1"
+    check wholePercent(82.0) == "82"
+    check wholePercent(99.6) == "99"
+    check wholePercent(100.0) == "100"
+    check wholePercent(114.2) == "114"
+
+  test "test_usage_meter_mirrors_right_to_left":
+    # rule: R-TBL-14
+    let res = meterDoc([("label", "دقائق البناء"),
+      ("value", "١٬٠٠٠ من ٢٬٠٠٠ دقيقة"), ("used", "1000"),
+      ("limit", "2000"), ("projected", "1500")], rtl = true)
+    check res.diagnostics.len == 0
+    let tds = res.barHtml.split("<td ")[1 .. ^1]
+    require tds.len == 3
+    # The used part starts on the right; the projection's outline closes
+    # on its left; the ends round on their own sides.
+    check "border-top-right-radius:4px;border-bottom-right-radius:4px;" in
+      tds[0]
+    check "border-left-color:#1f6feb;" in tds[1]
+    check "border-right" notin tds[1]
+    check "border-top-left-radius:4px;border-bottom-left-radius:4px;" in
+      tds[2]
+    check "<td align=\"right\" valign=\"bottom\"" in res.html
+    check "<td align=\"left\" valign=\"bottom\"" in res.html
+    check "padding:0 16px 0 0;" in res.html
+    # A projection with nothing used yet is the first cell: its outline
+    # closes on both sides.
+    let ahead = meterDoc([("used", "0"), ("limit", "2000"),
+      ("projected", "500")]).barHtml.split("<td ")[1 .. ^1]
+    require ahead.len == 2
+    check "border-left-color:#1f6feb;" in ahead[0]
+    check "border-right-color:#1f6feb;" in ahead[0]
+
+  test "test_usage_meter_props_are_checked":
+    proc bad(attrs: openArray[(string, string)];
+        rows: openArray[(string, string)] = []): bool =
+      codeVocabBadValue in codesOf(meterDoc(attrs, rows).diagnostics)
+    let fine = [("used", "1"), ("limit", "2")]
+    check not bad(fine)
+    check not bad(fine, [("api", "1 min")])
+    check bad([("used", "1"), ("limit", "2"), ("label", "")])
+    check bad([("used", "1")])
+    check bad([("used", "1"), ("limit", "0")])
+    check bad([("used", "1"), ("limit", "-5")])
+    check bad([("used", "-1"), ("limit", "2")])
+    check bad([("used", "nan"), ("limit", "2")])
+    check bad([("used", "1"), ("limit", "inf")])
+    check bad([("used", "one"), ("limit", "2")])
+    # A projection is at least what is used; 0 is none.
+    check bad([("used", "1"), ("limit", "2"), ("projected", "0.5")])
+    check not bad([("used", "1"), ("limit", "2"), ("projected", "0")])
+    check bad([("used", "1"), ("limit", "2"), ("warn_at", "0")])
+    check bad([("used", "1"), ("limit", "2"), ("warn_at", "120")])
+    check bad([("used", "1"), ("limit", "2"), ("tone", "purple")])
+    # A row says which source and how much.
+    check bad(fine, [("", "1 min")])
+    check bad(fine, [("api", "")])
+
+  test "test_usage_meter_requires_its_value":
+    # The bar is decoration, hidden from screen readers and the text
+    # part: the usage in words is its text alternative (P1).
+    let missing = meterDoc([("used", "1"), ("limit", "2"), ("value", " ")])
+    check codesOf(missing.diagnostics).filterIt(it[0] == 'E') ==
+      @[codePatternMissingText]
+    check "mailUsageMeter without value" in missing.diagnostics.filterIt(
+      it.code == codePatternMissingText)[0].message
+    check codePatternMissingText notin codesOf(meterDoc([("used", "1"),
+      ("limit", "2")]).diagnostics)
+
+# --- mailStatement --------------------------------------------------------------
+
+proc statementDoc(attrs: openArray[(string, string)];
+    lines: openArray[(string, string, string)] = [("Pro plan",
+      "1 November 2026", "$49.00"), ("Payment received", "",
+      "−$49.00")]; rtl = false; t = defaultTarget()): RenderedEmail =
+  ## A statement of `lines` (label, detail, amount), `attrs` added to its
+  ## caption and closing balance.
+  let r = EmailRenderer()
+  let (doc, s) = r.newDoc(rtl)
+  var a = @[("caption", "Statement for November 2026"),
+    ("closing", "$0.00")]
+  for x in attrs:
+    a.add(x)
+  let st = r.el(s, "mailStatement", a)
+  for (label, detail, amount) in lines:
+    discard r.el(st, "mailStatementLine", [("label", label),
+      ("detail", detail)], text = amount)
+  renderTree(doc, target = t)
+
+suite "mailStatement":
+  test "test_statement_amounts_are_key_value_rows":
+    # rule: R-A11Y-09
+    # rule: R-TBL-18
+    let res = statementDoc([("period", "1–30 November 2026"),
+      ("opening", "$12.00"), ("closing", "$12.00"),
+      ("note", "Nothing to pay.")])
+    check res.diagnostics.len == 0
+    # One data table: the opening balance, the lines, the closing
+    # balance; every label a row header, every amount at the end.
+    check res.html.count("role=\"table\"") == 1
+    check ">Statement for November 2026</caption>" in res.html
+    check res.html.count("<th scope=\"row\"") == 4
+    var at = 0
+    for head in [">Opening balance</th>", ">Pro plan<br><span ",
+        ">Payment received</th>", ">Closing balance</th>"]:
+      let i = res.html.find(head)
+      checkpoint(head)
+      check i > at
+      at = max(i, at)
+    let cells = res.html.split("<td align=\"right\"")
+    check cells.len == 5
+    # Amounts never wrap; the closing balance is the total row, bold
+    # under a rule; the others regular.
+    for c in cells[1 .. ^1]:
+      check "white-space:nowrap;" in c.split(">")[0]
+    check "font-weight:700;" in cells[4].split(">")[0]
+    check "border-top-width:1px" in cells[4].split(">")[0]
+    check "font-weight:400;" in cells[2].split(">")[0]
+    check ">−$49.00</td>" in res.html
+    # A line's detail is a second line under its label, smaller and
+    # regular, in the label's colour (after a break Word keeps).
+    check "Pro plan<br><span " in res.html
+    let detail = res.html.split(">1 November 2026</span>")[0].split(
+      "<span ")[^1]
+    check "font-size:14px;" in detail and "font-weight:400;" in detail
+    check "#4b5563" notin res.html
+    # The period above the rows and the note under them, small.
+    let period = res.html.find(">1–30 November 2026</p>")
+    check period >= 0 and period < res.html.find("role=\"table\"")
+    let closing = res.html.find(">Closing balance</th>")
+    check closing >= 0 and res.html.find(">Nothing to pay.</p>") > closing
+    # Never stacks.
+    check "e-tbl-" notin res.html
+    # The text part: the period, a `label (detail): amount` line per row,
+    # the note.
+    check res.text.body == "1–30 November 2026\n" &
+      "Opening balance: $12.00\nPro plan (1 November 2026): $49.00\n" &
+      "Payment received: −$49.00\nClosing balance: $12.00\n" &
+      "Nothing to pay.\n"
+    check "|" notin res.text
+
+  test "test_statement_labels_and_emphasis":
+    # Without an opening balance the rows start with the lines; the
+    # labels are the author's (a translation), and an emphasised line
+    # (a subtotal) is bold without a rule.
+    let r = EmailRenderer()
+    let (doc, s) = r.newDoc(rtl = true)
+    let st = r.el(s, "mailStatement", [("caption", "كشف الحساب"),
+      ("closing", "٤٦٫٠٠ ر.س"), ("closing_label", "الرصيد الختامي")])
+    discard r.el(st, "mailStatementLine", [("label", "المجموع الفرعي"),
+      ("emphasis", "true")], text = "٤٦٫٠٠ ر.س")
+    let res = renderTree(doc)
+    check res.diagnostics.len == 0
+    check "<th scope=\"row\" align=\"right\"" in res.html
+    check res.html.count("<th scope=\"row\"") == 2
+    check "Opening balance" notin res.html
+    let cells = res.html.split("<td align=\"left\"")
+    require cells.len == 3
+    check "font-weight:700;" in cells[1].split(">")[0]
+    check "border-top" notin cells[1].split(">")[0]
+    check "border-top-width:1px" in cells[2].split(">")[0]
+    check res.text.body == "المجموع الفرعي: ٤٦٫٠٠ ر.س\n" &
+      "الرصيد الختامي: ٤٦٫٠٠ ر.س\n"
+    # Only the period and note it is given: none, no stack around the
+    # table.
+    check res.semantic.find("mailStatement").find("mailStack") == nil
+
+  test "test_statement_props_are_checked":
+    proc bad(attrs: openArray[(string, string)];
+        lines: openArray[(string, string, string)] = [("Pro plan", "",
+          "$49.00")]): bool =
+      codeVocabBadValue in codesOf(statementDoc(attrs, lines).diagnostics)
+    check not bad([])
+    check not bad([], [])
+    check bad([("closing", " ")])
+    check bad([], [("", "", "$1.00")])
+    check bad([], [("Pro plan", "", "")])
+    # The rows' table is named for screen readers: without a caption,
+    # the data table's own error, as `mailKeyValue`'s.
+    check codesOf(statementDoc([("caption", "")]).diagnostics).filterIt(
+      it[0] == 'E') == @[codeA11yTableCaption]
+    # An empty label is no label: the default stands.
+    let unnamed = statementDoc([("opening", "$1.00"), ("opening_label", ""),
+      ("closing_label", " ")])
+    check unnamed.diagnostics.len == 0
+    check ">Opening balance</th>" in unnamed.html
+    check ">Closing balance</th>" in unnamed.html
 
 # --- What the patterns brought ------------------------------------------------------
 

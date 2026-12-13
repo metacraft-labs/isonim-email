@@ -816,6 +816,89 @@ switch_below = 0)` with a date tile (`aria-hidden`: a `mailBox` with a
 - _Text:_ the details, the full date line, the location, then the links
   one per line.
 
+**`mailUsageMeter`** (usage against an allowance)
+
+- _Props:_ `label` (required: what is metered), `used: float` (≥ 0),
+  `limit: float` (above 0, required), `value` (the usage in words,
+  `1,640 of 2,000 min`), `status` (the line under the bar; by default
+  `{n}% used`), `projected: float = 0` (the amount expected at the end
+  of the period, at least `used`; 0 for none), `projection` (its line;
+  by default `Projected: {n}% by the end of the period`),
+  `tone: auto|primary|neutral|info|success|warning|danger = auto`,
+  `warn_at: float = 80` (the percentage of the limit from which `auto`
+  is warning), `rows_caption` (by default `{label} by source`). The
+  numbers draw the bar; the strings say what it shows, as the author
+  formats them (no number or unit is formatted for them). A number may
+  be written bare in a template (`used = 12.5`).
+- _Content:_ `mailUsageRow(label, emphasis: bool)` items, each holding
+  its value: what each source used (the attribution rows).
+- _Built from:_ a `mailStack(gap = space.2)` of the line, the bar, the
+  status and projection lines (`type.small`, in the text's own colour:
+  they carry the figures, and the secondary grey reads below 4.5:1
+  under R-DRK-04's inversion models), and, with rows, `mailKeyValue`'s
+  table of them (its caption `rows_caption`). The line is the label,
+  bold, at the start and the value at the end (`nowrap` when it is 20
+  characters or fewer), in a two-cell table with an automatic layout
+  (`table-layout:auto !important`), so the value takes its width and
+  the label wraps in the rest.
+- _Special lowering:_ the bar, a table the expansion writes (R-TBL-01
+  allows a meter's): one 8px row of painted spacer cells (R-TBL-05) in
+  a table with `table-layout:fixed` and
+  `border-collapse:separate !important`, hidden from screen readers,
+  from the start side:
+  - the used part, up to the limit, in the tone (`background-color` and
+    `bgcolor`, dark-paired);
+  - the projection beyond it, up to the limit: an outline in the tone
+    (2px borders on its top, bottom and end side, and its start side
+    when nothing is used yet) around the track, the cell 4px high so
+    the row stays 8px;
+  - the rest of the allowance, the track (`color.border.subtle`).
+
+  The widths are percentages to the hundredth, summing to 100%. A
+  segment that exists is at least 1% wide, taken from the widest other
+  one, so a sliver of use, a projection just past it and the last of
+  the allowance always show; past the limit the bar is the tone end to
+  end. The ends are rounded (4px) where `border-radius` applies, square
+  in Word (R-TBL-16). Cells and borders are what Word draws, and a
+  border is what a client's own dark recolouring keeps visible. Right to
+  left, the bar starts on the right.
+
+- _Tone:_ `auto` is `danger` at or past the limit, `warning` from
+  `warn_at` percent of it or when the projection passes it, and
+  `primary` (the accent) below. `neutral` is `color.text.secondary`, the
+  others `color.status.*`. Every tone's colour reads at least 3:1
+  against the track and the card in both schemes (non-text contrast,
+  pinned by the pattern's tests: no lint checks a bar's colours).
+- _A11y:_ the bar is decoration; the value is its text alternative and
+  is mandatory: without it, `E-PATTERN-MISSING-TEXT`.
+- _Text:_ `label: value`, the status line, the projection line, then the
+  rows as `label: value` lines.
+
+**`mailStatement`** (amounts as key-value rows)
+
+- _Props:_ `caption` (the rows' caption, required as for any
+  `mailTable`: `E-A11Y-TABLE-CAPTION`), `period` (a line above the rows,
+  `1–30 November 2026`), `opening` (the opening balance; none when
+  empty), `opening_label = "Opening balance"`, `closing` (required: the
+  closing balance), `closing_label = "Closing balance"`, `note` (a line
+  under the rows). Amounts are strings, formatted by the author
+  (currency, sign and digits).
+- _Content:_ `mailStatementLine(label, detail, emphasis: bool)` items,
+  each holding its amount (required): a charge, a payment, a credit, or
+  a subtotal (`emphasis`). `detail` is a second line under the label (a
+  date, a reference).
+- _Built from:_ `mailKeyValue`'s table, one row per amount: the opening
+  balance first, then the lines, then the closing balance as the total
+  row (bold under a rule). A line's detail follows its label after a
+  `br` (Word keeps a break where it may drop a span's `display`), in
+  `type.small`, regular, free to wrap, in the label's colour. With a
+  period or a note, a `mailStack(gap = space.2)` of the period
+  (`type.small`), the table and the note (`type.small`).
+- _Special:_ never stacks: two cells fit at 320px. An amount of 20
+  characters or fewer never wraps.
+- _Text:_ the period, a `label (detail): amount` line per row, then the
+  note.
+
 ### 4.5 Actions and inline items
 
 **`mailButtonGroup`**
@@ -1255,8 +1338,9 @@ registered primitive and pattern to the rule with exactly these:
   only its parent places, and it never appears on its own: its six
   stories are its parent's, which show every item kind it has. Items a
   parent reads and consumes (`mailKeyValueRow`, `mailLineItem`,
-  `mailStat`, `mailTimelineEvent`, `mailAppBadge`) are not registered
-  patterns at all. An item is declared twice, and the two must agree
+  `mailStat`, `mailTimelineEvent`, `mailUsageRow`, `mailStatementLine`,
+  `mailAppBadge`) are not registered patterns at all. An item is
+  declared twice, and the two must agree
   (`test_item_of_matches_the_vocabulary_parents`): in the registry
   (`declareItemOf`), and in the vocabulary, whose only parent for it is
   its pattern (`restrictPatternParents`); an element only one pattern may

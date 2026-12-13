@@ -3,7 +3,8 @@
 ## surface and the page below the message, the shadowed box's dark
 ## border, the inversion simulation and the logo check
 ## (`passes/lint.nim`), the PNG reader behind it (`imaging.nim`), and
-## the dark-image swap (`lower/image.nim`).
+## the dark-image swap (`lower/image.nim`), and the data patterns'
+## stories in their own schemes (`stories/seed_data.nim`).
 ##
 ## Backend-independent (tree building + pure passes; the fixture images
 ## load via `staticRead`), so `just test` also runs it on JS. No test
@@ -22,6 +23,8 @@
 import std/[os, strutils, tables, unittest]
 import isonim_email
 import stories/seed_dark
+import stories/seed_data
+import stories/story_kit
 
 proc codesOfAll(diags: openArray[EmailDiagnostic]): seq[string] =
   for d in diags:
@@ -962,6 +965,29 @@ suite "image backdrops keep one colour (R-DRK-02, R-VML-01)":
       check d.severity == sevInfo
 
 suite "the dark stories":
+  test "test_data_pattern_stories_lint_clean":
+    # The data patterns' stories (layout-patterns.md §4.4), each in its
+    # own scheme, its Dark story under `darkMode = designed`, with the
+    # capture's asset store (a story's crops need the image's bytes): no
+    # warning and no error. The inversion models' information
+    # (uncalibrated) and a declared degradation are all a render may say.
+    var dark = 0
+    for st in dataStories:
+      var t = defaultTarget()
+      if st.dark:
+        t.darkMode = dmDesigned
+        inc dark
+      let res = renderTree(st.build(), target = t, assets = fixtureStore())
+      for d in res.diagnostics:
+        checkpoint(st.name & ": " & d.code & " " & d.message)
+        check d.severity == sevInfo
+        check d.code in [codeA11yContrastInvertedInfo, codeSupportDegradation]
+      if st.dark:
+        checkpoint(st.name)
+        check "(prefers-color-scheme: dark)" in res.html
+    # Vacuity guard: a Dark story per data pattern.
+    check dark == 8
+
   test "test_dark_stories_render":
     for st in darkStories:
       checkpoint(st.name)

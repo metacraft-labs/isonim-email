@@ -1,0 +1,21 @@
+Your statement for November 2026
+================================
+
+Account ACME-0042, billed monthly.
+
+1 November 2026 – 30 November 2026
+Balance carried over from October: $1,204.00
+Pro plan, monthly, 5 seats (1 November 2026): $245.00
+Bandwidth over the plan's allowance (Fast Data Transfer, all regions) (310 
+GB at $0.15 per GB): $46.50
+Credit for the 12 November incident (Reference 
+CR-Supercalifragilisticexpialidociousnessless): −$25.00
+Subtotal: $266.50
+Tax (VAT 20%): $53.30
+Payment received, thank you (Visa ending 4242, 2 November 2026): −$1,204.00
+Amount due: $319.80
+Charged automatically to the Visa card ending 4242 on 1 December 2026; 
+nothing for you to do.
+
+Acme Inc., 1 Example Street, Springfield · Unsubscribe 
+(https://example.com/unsubscribe)

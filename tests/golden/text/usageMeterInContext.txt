@@ -1,0 +1,17 @@
+You're close to your build minutes
+==================================
+
+WARNING: 82% of your build minutes are used
+Builds pause when the allowance runs out, on about 25 November.
+
+Build minutes: 1,640 of 2,000 min
+82% used
+Projected: 118% by the end of the period
+api-server: 920 min
+web-frontend: 540 min
+docs-site: 180 min
+
+Add build minutes: https://example.com/billing/upgrade
+
+Acme Inc., 1 Example Street, Springfield · Unsubscribe 
+(https://example.com/unsubscribe)

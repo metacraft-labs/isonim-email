@@ -1,0 +1,23 @@
+Your usage this month
+=====================
+
+Billing period 1–30 November 2026.
+
+Bandwidth (Fast Data Transfer, all regions, including the edge cache): 
+1,968.4 of 2,000 GB
+98% used · resets on 1 December 2026
+Projected by 30 November 2026: 2,310 GB, 310 GB over your plan's allowance
+marketing-site: 1,102.7 GB
+api-gateway-production-eu-west: 611.2 GB
+docs-Supercalifragilisticexpialidociousnessless: 203.5 GB
+Previews and branch deployments of every other project: 51 GB
+
+Serverless function invocations: 1.14M of 1M
+114% used: 140,000 invocations over the limit, billed at $0.60 per million
+
+Storage: 12.5 of 50 GB
+25% used
+Projected: 38% by the end of the period
+
+Acme Inc., 1 Example Street, Springfield · Unsubscribe 
+(https://example.com/unsubscribe)
