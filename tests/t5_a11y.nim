@@ -10,7 +10,7 @@
 ## Backend-independent (tree walk + attribute writes), so `just test`
 ## also runs it on JS.
 # rule: R-A11Y-05
-import std/[sequtils, tables, unittest]
+import std/[sequtils, strutils, tables, unittest]
 import isonim_email
 
 proc codesOf(diags: seq[EmailDiagnostic]): seq[string] =
@@ -65,6 +65,48 @@ suite "P7 a11y":
     r.appendChild(root2, empty)
     check codesOf(applyA11y(root2)) == @[codeA11yTableCaption]
     check empty.attrs["role"] == "table"
+
+  test "test_a11y_caption_error_names_the_pattern":
+    # rule: R-A11Y-02
+    # A pattern's expansion sits under the pattern element until
+    # lowering and carries its span: the error names the pattern the
+    # author wrote, the outermost expanded element with the table's
+    # span, not a pattern it expanded into on the way.
+    let r = EmailRenderer()
+    let at = SourceSpan(file: "billing.nim", line: 12, col: 5)
+    let root = r.createElement("div")
+    let written = r.createElement("mailLineItems")
+    let inner = r.createElement("mailKeyValue")
+    let built = r.createElement("mailTable")
+    for (n, expanded) in [(written, true), (inner, true), (built, false)]:
+      n.origin = at
+      n.expanded = expanded
+    r.appendChild(root, written)
+    r.appendChild(written, inner)
+    r.appendChild(inner, built)
+    let diags = applyA11y(root)
+    check codesOf(diags) == @[codeA11yTableCaption]
+    check diags[0].message.startsWith(
+      "mailLineItems without a caption: the data table it builds")
+    check diags[0].origin.line == 12
+    # A table written inside a pattern has a span of its own, and one
+    # without a span says nothing about where it came from (even under
+    # a pattern without one): both are reported as themselves.
+    for (cardSpan, tableSpan) in [
+        (at, SourceSpan(file: "billing.nim", line: 13, col: 7)),
+        (SourceSpan(), SourceSpan())]:
+      let root2 = r.createElement("div")
+      let card = r.createElement("mailCard")
+      card.origin = cardSpan
+      card.expanded = true
+      let own = r.createElement("mailTable")
+      own.origin = tableSpan
+      r.appendChild(root2, card)
+      r.appendChild(card, own)
+      let d = applyA11y(root2)
+      check codesOf(d) == @[codeA11yTableCaption]
+      check d[0].message.startsWith(
+        "mailTable without a caption child or caption attribute (")
 
   test "test_a11y_aria_hidden_backfill":
     # R-A11Y-05's spacer and decorative-VML parts. Not a rule claim:

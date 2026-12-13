@@ -263,10 +263,13 @@ suite "mailQuote":
 # --- mailKeyValue ------------------------------------------------------------------
 
 proc kvDoc(rows: openArray[(string, string)]; attrs: openArray[(string,
-    string)] = [("caption", "Summary")]; rtl = false): RenderedEmail =
+    string)] = [("caption", "Summary")]; rtl = false;
+    span = SourceSpan()): RenderedEmail =
+  ## `span`: the source span the authoring templates would record.
   let r = EmailRenderer()
   let (doc, s) = r.newDoc(rtl)
   let k = r.el(s, "mailKeyValue", attrs)
+  k.origin = span
   for (label, value) in rows:
     discard r.el(k, "mailKeyValueRow", [("label", label)], text = value)
   renderTree(doc)
@@ -307,8 +310,14 @@ suite "mailKeyValue":
     # Right to left the labels are on the right.
     let rtl = kvDoc([("المجموع", "١٠٠")], rtl = true)
     check "<th scope=\"row\" align=\"right\"" in rtl.html
-    # A data table needs its caption.
+    # A data table needs its caption. The error names the pattern
+    # written, not the `mailTable` it builds.
     check codeA11yTableCaption in codesOf(kvDoc([("A", "1")], []).diagnostics)
+    let unnamed = kvDoc([("A", "1")], [], span = SourceSpan(
+      file: "billing.nim", line: 7, col: 5)).diagnostics.filterIt(
+      it.code == codeA11yTableCaption)
+    require unnamed.len == 1
+    check unnamed[0].message.startsWith("mailKeyValue without a caption: ")
     check codeVocabBadValue in codesOf(kvDoc([]).diagnostics)
 
 # --- mailLineItems ------------------------------------------------------------------
@@ -1124,9 +1133,10 @@ suite "mailUsageMeter":
 proc statementDoc(attrs: openArray[(string, string)];
     lines: openArray[(string, string, string)] = [("Pro plan",
       "1 November 2026", "$49.00"), ("Payment received", "",
-      "−$49.00")]; rtl = false; t = defaultTarget()): RenderedEmail =
+      "−$49.00")]; rtl = false; t = defaultTarget();
+    span = SourceSpan()): RenderedEmail =
   ## A statement of `lines` (label, detail, amount), `attrs` added to its
-  ## caption and closing balance.
+  ## caption and closing balance; `span` as `kvDoc`'s.
   let r = EmailRenderer()
   let (doc, s) = r.newDoc(rtl)
   var a = @[("caption", "Statement for November 2026"),
@@ -1134,6 +1144,7 @@ proc statementDoc(attrs: openArray[(string, string)];
   for x in attrs:
     a.add(x)
   let st = r.el(s, "mailStatement", a)
+  st.origin = span
   for (label, detail, amount) in lines:
     discard r.el(st, "mailStatementLine", [("label", label),
       ("detail", detail)], text = amount)
@@ -1239,6 +1250,12 @@ suite "mailStatement":
     # the data table's own error, as `mailKeyValue`'s.
     check codesOf(statementDoc([("caption", "")]).diagnostics).filterIt(
       it[0] == 'E') == @[codeA11yTableCaption]
+    let uncaptioned = statementDoc([("caption", "")], span = SourceSpan(
+      file: "billing.nim", line: 40, col: 5)).diagnostics.filterIt(
+      it.code == codeA11yTableCaption)
+    require uncaptioned.len == 1
+    check uncaptioned[0].message.startsWith(
+      "mailStatement without a caption: ")
     # An empty label is no label: the default stands.
     let unnamed = statementDoc([("opening", "$1.00"), ("opening_label", ""),
       ("closing_label", " ")])

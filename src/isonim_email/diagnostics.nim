@@ -93,7 +93,8 @@ const
     ## time by the static vocabulary (`vocabulary.nim`) and, for trees
     ## built by hand, collected from `passes/validate.nim`.
   codeA11yTableCaption* = "E-A11Y-TABLE-CAPTION"
-    ## `mailTable` without a `caption` child (R-A11Y-02). Collected
+    ## `mailTable` without a `caption` child (R-A11Y-02); a table a
+    ## pattern built is reported under that pattern. Collected
     ## from `passes/a11y.nim`.
   codeA11yHeadingSkip* = "W-A11Y-HEADING-SKIP"
     ## Heading level skipped, e.g. h1 → h3 (R-TXT-10). Collected

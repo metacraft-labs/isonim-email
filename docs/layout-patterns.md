@@ -634,7 +634,8 @@ never, valign = middle)` when there is one. Not a
 **`mailKeyValue`** (summary and totals)
 
 - _Props:_ `caption` (the data table's caption, required as for any
-  `mailTable`: `E-A11Y-TABLE-CAPTION`), `total_row: bool = false` (the
+  `mailTable`: `E-A11Y-TABLE-CAPTION`, naming the pattern written, as
+  for every table a pattern builds), `total_row: bool = false` (the
   last row is the total).
 - _Content:_ `mailKeyValueRow(label, emphasis: bool)` items, each
   holding its value.
@@ -883,12 +884,13 @@ switch_below = 0)` with a date tile (`aria-hidden`: a `mailBox` with a
 **`mailStatement`** (amounts as key-value rows)
 
 - _Props:_ `caption` (the rows' caption, required as for any
-  `mailTable`: `E-A11Y-TABLE-CAPTION`), `period` (a line above the rows,
-  `1–30 November 2026`), `opening` (the opening balance; none when
-  empty), `opening_label = "Opening balance"`, `closing` (required: the
-  closing balance), `closing_label = "Closing balance"`, `note` (a line
-  under the rows). Amounts are strings, formatted by the author
-  (currency, sign and digits).
+  `mailTable`: `E-A11Y-TABLE-CAPTION`, naming `mailStatement`), `period`
+  (a line above the rows, `1–30 November 2026`), `opening` (the opening
+  balance; none when empty), `opening_label = "Opening balance"`,
+  `closing` (required: the closing balance),
+  `closing_label = "Closing balance"`, `note` (a line under the rows).
+  Amounts are strings, formatted by the author (currency, sign and
+  digits).
 - _Content:_ `mailStatementLine(label, detail, emphasis: bool)` items,
   each holding its amount (required): a charge, a payment, a credit, or
   a subtotal (`emphasis`). `detail` is a second line under the label (a

@@ -7,7 +7,9 @@
 ##   `mailTable`'s own table gets `role="table"`), and
 ##   `role="table"` on every `mailTable` lacking it (R-A11Y-02); a
 ##   data table without a `caption` child or a non-empty `caption`
-##   attribute is an `E-A11Y-TABLE-CAPTION` error instead;
+##   attribute is an `E-A11Y-TABLE-CAPTION` error instead, named for
+##   the pattern that built the table when a pattern did
+##   (`tableOwner`);
 ## - `aria-hidden="true"` on the preheader padding div (R-PRE-03), on VML
 ##   shapes carrying decorative markers, and on empty spacer divs
 ##   (R-A11Y-05; its dark-swap duplicates are not handled yet, because
@@ -103,6 +105,27 @@ proc preheaderPaddingDiv(root: EmailNode): EmailNode =
   else:
     nil
 
+proc tableOwner(table: EmailNode): string =
+  ## The element a captionless data table is reported under. A pattern's
+  ## expansion stays under the pattern element until lowering and
+  ## carries that element's source span (`content/kit.nim` `el`), so the
+  ## outermost expanded element above `table` with the same span is the
+  ## pattern the author wrote (`mailStatement`, not the `mailKeyValue`
+  ## or `mailTable` it builds). A table written by hand inside a pattern
+  ## has a span of its own and is reported as itself, and so is a table
+  ## without a span: nothing then says where it came from.
+  result = table.tag
+  if table.origin.file.len == 0:
+    return
+  var p = table.parent
+  while p != nil:
+    if p.kind == enElement and p.expanded and
+        p.origin.file == table.origin.file and
+        p.origin.line == table.origin.line and
+        p.origin.col == table.origin.col:
+      result = p.tag
+    p = p.parent
+
 proc applyA11y*(root: EmailNode): seq[EmailDiagnostic] =
   ## P7 over the tree. Mutates in place (attribute backfills only) and
   ## collects the caption errors and heading-skip warnings.
@@ -135,11 +158,16 @@ proc applyA11y*(root: EmailNode): seq[EmailDiagnostic] =
               if t.kind == enElement and t.tag == "caption":
                 hasCaption = true
       if not hasCaption:
+        let owner = tableOwner(node)
+        let what = if owner == node.tag:
+            node.tag & " without a caption child or caption attribute"
+          else:
+            owner & " without a caption: the data table it builds " &
+              "needs one"
         result.add(EmailDiagnostic(
           severity: sevError, code: codeA11yTableCaption,
-          message: "mailTable without a caption child or caption " &
-            "attribute (R-A11Y-02: data tables carry role=\"table\" " &
-            "plus a caption)",
+          message: what & " (R-A11Y-02: data tables carry " &
+            "role=\"table\" plus a caption)",
           origin: node.origin, rules: @["R-A11Y-02"],
         ))
     if node.kind == enElement and node.tag == "th" and
