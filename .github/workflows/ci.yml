@@ -39,14 +39,14 @@ jobs:
       - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
         with:
           repo: metacraft-labs/isonim
-          ref: acf1bd345d6c4a25d82e1de3dccd924fff6fd21e
+          ref: 0a84e2e92414f0d16dcd86b4a2b13533c762ef3b
           path: isonim
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
         with:
           repo: metacraft-labs/nim-everywhere
-          ref: fee7a232a337ded10932366626962b9b869a228e
+          ref: cc97d76aeca9a8dcf36d1324583f4f2dc1d45d32
           path: nim-everywhere
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -67,7 +67,7 @@ jobs:
       - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
         with:
           repo: metacraft-labs/isonim-docs
-          ref: 4719b9820004fda250bc272877bd579e419b4783
+          ref: 03615aef0782a8a859c632e0dca616b1154a39d4
           path: isonim-docs
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -151,14 +151,14 @@ jobs:
       - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
         with:
           repo: metacraft-labs/isonim
-          ref: acf1bd345d6c4a25d82e1de3dccd924fff6fd21e
+          ref: 0a84e2e92414f0d16dcd86b4a2b13533c762ef3b
           path: isonim
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
         with:
           repo: metacraft-labs/nim-everywhere
-          ref: fee7a232a337ded10932366626962b9b869a228e
+          ref: cc97d76aeca9a8dcf36d1324583f4f2dc1d45d32
           path: nim-everywhere
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -179,7 +179,7 @@ jobs:
       - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
         with:
           repo: metacraft-labs/isonim-docs
-          ref: 4719b9820004fda250bc272877bd579e419b4783
+          ref: 03615aef0782a8a859c632e0dca616b1154a39d4
           path: isonim-docs
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
