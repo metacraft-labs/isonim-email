@@ -21,6 +21,7 @@ on:
 jobs:
   lint:
     name: Lint (${{ join(matrix.runner, '-') }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +134,7 @@ jobs:
 
   test:
     name: Test (${{ join(matrix.runner, '-') }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -245,6 +247,7 @@ jobs:
 
   nix-build:
     name: Nix build (${{ join(matrix.runner, '-') }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
