@@ -37,35 +37,35 @@ jobs:
         with:
           path: isonim-email
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/isonim
           ref: 0a84e2e92414f0d16dcd86b4a2b13533c762ef3b
           path: isonim
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/nim-everywhere
           ref: cc97d76aeca9a8dcf36d1324583f4f2dc1d45d32
           path: nim-everywhere
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/nim-faststreams
           ref: 82c8c3edb5fa7a4fdfcdb5d8ab53bbe1830d4503
           path: nim-faststreams
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/nim-stew
           ref: cc405401637dc7a32bea708374e26e33f6deca44
           path: nim-stew
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/isonim-docs
           ref: 03615aef0782a8a859c632e0dca616b1154a39d4
@@ -82,7 +82,7 @@ jobs:
       # `path:` subdirectories: the workspace root is not a git repo,
       # so mainline auto-detection and the default workflow glob would
       # both fail. Mainline is `dev` (product repo, branching-policy).
-      - uses: metacraft-labs/metacraft-github-actions/assert-workflow-triggers@dev
+      - uses: metacraft-labs/metacraft-github-actions/assert-workflow-triggers@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           mainline: dev
           workflows: isonim-email/.github/workflows/ci.yml
@@ -150,35 +150,35 @@ jobs:
         with:
           path: isonim-email
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/isonim
           ref: 0a84e2e92414f0d16dcd86b4a2b13533c762ef3b
           path: isonim
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/nim-everywhere
           ref: cc97d76aeca9a8dcf36d1324583f4f2dc1d45d32
           path: nim-everywhere
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/nim-faststreams
           ref: 82c8c3edb5fa7a4fdfcdb5d8ab53bbe1830d4503
           path: nim-faststreams
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/nim-stew
           ref: cc405401637dc7a32bea708374e26e33f6deca44
           path: nim-stew
           gh-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: metacraft-labs/metacraft-github-actions/clone-repo@dev
+      - uses: metacraft-labs/metacraft-github-actions/clone-repo@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           repo: metacraft-labs/isonim-docs
           ref: 03615aef0782a8a859c632e0dca616b1154a39d4
@@ -195,7 +195,7 @@ jobs:
       # `path:` subdirectories: the workspace root is not a git repo,
       # so mainline auto-detection and the default workflow glob would
       # both fail. Mainline is `dev` (product repo, branching-policy).
-      - uses: metacraft-labs/metacraft-github-actions/assert-workflow-triggers@dev
+      - uses: metacraft-labs/metacraft-github-actions/assert-workflow-triggers@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           mainline: dev
           workflows: isonim-email/.github/workflows/ci.yml
@@ -273,7 +273,7 @@ jobs:
       # `path:` subdirectories: the workspace root is not a git repo,
       # so mainline auto-detection and the default workflow glob would
       # both fail. Mainline is `dev` (product repo, branching-policy).
-      - uses: metacraft-labs/metacraft-github-actions/assert-workflow-triggers@dev
+      - uses: metacraft-labs/metacraft-github-actions/assert-workflow-triggers@24155c68b2084a6fc60767c203e3d1d8505198ca
         with:
           mainline: dev
           workflows: isonim-email/.github/workflows/ci.yml
