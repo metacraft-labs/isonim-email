@@ -6,10 +6,13 @@
 // teardown passes through), and the sampler on real processes: a
 // process that is alive, one that is killed, and one that is a zombie
 // nobody has collected yet. Linux only (the sampler reads /proc).
+// stopAfter() is checked with a stop() that fails or not, as asked: a
+// teardown that really stalls cannot be made on demand.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
+  DesktopSession,
   teardownSample,
   type TeardownTask,
   teardownVerdict,
@@ -21,6 +24,31 @@ const task = (
   cpu: number,
   wchan = "",
 ): TeardownTask => ({ id, state, cpu, wchan });
+
+describe("stopAfter: the first error stays the one thrown", () => {
+  const session = (stop: () => Promise<void>): DesktopSession =>
+    Object.assign(new DesktopSession(), { stop });
+
+  it("throws the error it was given once the session has stopped", async () => {
+    let stopped = false;
+    const err = new Error("no window");
+    await assert.rejects(
+      session(async () => {
+        stopped = true;
+      }).stopAfter(err),
+      (e) => e === err && err.message === "no window",
+    );
+    assert.equal(stopped, true);
+  });
+
+  it("adds what went wrong in the clean-up to that error", async () => {
+    const err = new RangeError("no window");
+    await assert.rejects(
+      session(() => Promise.reject(new Error("stop: stalled"))).stopAfter(err),
+      (e) => e === err && err.message === "no window (then stop: stalled)",
+    );
+  });
+});
 
 describe("teardownVerdict: the wait follows the teardown", () => {
   it("is gone when no task is left", () => {

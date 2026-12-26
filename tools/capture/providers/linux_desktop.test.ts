@@ -1951,6 +1951,43 @@ describe(
       assert.equal(existsSync(runtimeDir), false);
     });
 
+    it("stop() returns once every process of the session is gone, and its directories with them", async () => {
+      const s = new DesktopSession({ env, stateRoot: deskRoot });
+      await s.start({
+        run: `ldt-stop-${process.pid}`,
+        instance: "probe",
+        output: { width: 640, height: 480, scale: 1 },
+      });
+      const { stateDir, runtimeDir } = s;
+      let procs: Proc[] = [];
+      try {
+        // Enough processes that ending them all takes the kernel a while.
+        s.launch("crowd", [
+          "sh",
+          "-c",
+          "i=0; while [ $i -lt 200 ]; do sleep 1000 & i=$((i+1)); done; wait",
+        ]);
+        assert.ok(
+          await waitFor(() => {
+            procs = tree(s.pid!);
+            return procs.filter((p) => p.comm === "sleep").length === 200;
+          }, 60000),
+          `${procs.length} processes`,
+        );
+      } finally {
+        await s.stop();
+      }
+      // The moment the call returns: gone, or a zombie whose parent has
+      // yet to collect it.
+      const left = procs.filter((p) => {
+        const st = procStat(p.pid);
+        return st !== null && st.start === p.start && st.state !== "Z";
+      });
+      assert.deepEqual(left, []);
+      assert.equal(existsSync(stateDir), false);
+      assert.equal(existsSync(runtimeDir), false);
+    });
+
     it("SIGKILL: the whole session dies with the run, and the next start sweeps what it left", async () => {
       const { child, exit, stateDir, runtimeDir, procs } = await startRun();
       child.kill("SIGKILL");

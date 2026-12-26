@@ -423,8 +423,7 @@ export class LinuxDesktopProvider implements CaptureProvider {
       });
       return { clientId: d.clientId, session, sessionInfo, instance: inst };
     } catch (err) {
-      await session.stop();
-      throw err;
+      return await session.stopAfter(err);
     }
   }
 

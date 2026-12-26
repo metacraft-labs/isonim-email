@@ -439,8 +439,7 @@ export class DesktopSession {
     try {
       return await this.startSession(info);
     } catch (err) {
-      await this.stop();
-      throw err;
+      return await this.stopAfter(err);
     }
   }
 
@@ -990,21 +989,7 @@ exec ${q([this.bins.sway!, "-c", join(stateDir, "sway.conf")])}
     } catch {
       // the group is already gone
     }
-    const t0 = Date.now();
-    let last = teardownSample(groupPids(group));
-    let lastChange = t0;
-    for (;;) {
-      const now = teardownSample(groupPids(group));
-      const v = teardownVerdict(last, now, Date.now() - lastChange, stallMs, {
-        elapsedMs: Date.now() - t0,
-        capMs,
-      });
-      if (v.state === "gone") return;
-      if (v.state === "stalled") throw new Error(`stop-${name}: ${v.reason}`);
-      if (v.state === "progress") lastChange = Date.now();
-      last = now;
-      await new Promise((r) => setTimeout(r, 20));
-    }
+    await tornDown(`stop-${name}`, () => groupPids(group), stallMs, capMs);
   }
 
   // Runs `argv` inside the session to completion; its exit status and
@@ -1107,9 +1092,24 @@ exec ${q([this.bins.sway!, "-c", join(stateDir, "sway.conf")])}
       );
   }
 
-  async stop(): Promise<void> {
+  // Ends the session after `err` and throws `err`, the reason the caller
+  // needs; a clean-up that fails too is added to its message.
+  async stopAfter(err: unknown): Promise<never> {
+    await this.stop().catch((e: Error) => {
+      if (err instanceof Error) err.message += ` (then ${e.message})`;
+    });
+    throw err;
+  }
+
+  // Returns once every process of the session is gone and its directories
+  // are removed. The wait follows the teardown as stopLaunched's does; when
+  // that stalls, the directories are removed all the same and stop() fails.
+  // There is no such wait when the launcher is gone already: it has then
+  // seen the session out itself, unless something else killed it.
+  async stop(stallMs = 10000, capMs = 60000): Promise<void> {
     const child = this.child;
     this.child = null;
+    let left: Promise<void> = Promise.resolve();
     if (
       child !== null &&
       child.exitCode === null &&
@@ -1117,21 +1117,38 @@ exec ${q([this.bins.sway!, "-c", join(stateDir, "sway.conf")])}
     ) {
       // The launcher (unshare) takes the namespace down with it: its
       // child, the namespace's first process, is killed when it goes,
-      // and with it every process in the namespace.
+      // and with it every process in the namespace. The launcher itself is
+      // gone at once, the others only when the kernel has torn them down:
+      // wait for each one that was there before the kill.
+      const session = descendants(child.pid!).map((pid) => ({
+        pid,
+        started: startTime(pid),
+      }));
       child.kill("SIGKILL");
       await this.exited;
+      left = tornDown(
+        "stop",
+        () =>
+          session
+            .filter((p) => p.started !== null && startTime(p.pid) === p.started)
+            .map((p) => p.pid),
+        stallMs,
+        capMs,
+      );
+      left.catch(() => {}); // reported below, after the clean-up
     }
     for (const s of this.bridged) s.destroy();
     this.bridged.clear();
     for (const b of this.bridges.splice(0))
       await new Promise<void>((ok) => b.close(() => ok()));
-    // Every process of the namespace is gone once its first process is
-    // reaped; wait for that before removing the directories they use.
+    // The processes use these directories, so remove them last.
+    await left.catch(() => {});
     for (const d of [this.stateDirPath, this.runtimeDirPath])
       if (d !== null) removeRunDirSync(d);
     this.stateDirPath = null;
     this.runtimeDirPath = null;
     process.off("exit", this.onExit);
+    await left;
   }
 }
 
@@ -1195,6 +1212,38 @@ function descendants(root: number): number[] {
     queue.push(...(children.get(p) ?? []));
   }
   return out;
+}
+
+// When a process started (clock ticks after boot), so that a pid used
+// again is not taken for the process it named before; null when gone.
+function startTime(pid: number): string | null {
+  const st = readProc(`/proc/${pid}/stat`);
+  return st === null ? null : (statFields(st)[19] ?? null);
+}
+
+// Resolves once none of the killed processes `pids()` names is left (see
+// teardownVerdict), and fails, naming `what`, when the teardown stalls.
+async function tornDown(
+  what: string,
+  pids: () => number[],
+  stallMs: number,
+  capMs: number,
+): Promise<void> {
+  const t0 = Date.now();
+  let last = teardownSample(pids());
+  let lastChange = t0;
+  for (;;) {
+    const now = teardownSample(pids());
+    const v = teardownVerdict(last, now, Date.now() - lastChange, stallMs, {
+      elapsedMs: Date.now() - t0,
+      capMs,
+    });
+    if (v.state === "gone") return;
+    if (v.state === "stalled") throw new Error(`${what}: ${v.reason}`);
+    if (v.state === "progress") lastChange = Date.now();
+    last = now;
+    await new Promise((r) => setTimeout(r, 20));
+  }
 }
 
 // Every process in the process group `group` (host pids).
