@@ -387,6 +387,12 @@ jobs:
           mainline: dev
           workflows: isonim-email/.github/workflows/ci.yml
 
+      - name: Allow unprivileged user namespaces
+        # Ubuntu 24.04 restricts them. The desktop and webmail tests start
+        # their servers in user namespaces.
+        if: runner.environment == 'github-hosted'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Run tests
         working-directory: isonim-email
         run: nix develop --profile "$RUNNER_TEMP/isonim-email-dev-shell" --command just test
