@@ -14,8 +14,8 @@
 # `git ls-remote`). These pins are the fallback, not the goal: once this
 # repo joins the workspace-lock cross-repo CI, delete the `=<sha>`
 # suffixes and let the lock pin them.
-isonim=0a84e2e92414f0d16dcd86b4a2b13533c762ef3b  # shared Markdown prose, titles and label provenance
-nim-everywhere=cc97d76aeca9a8dcf36d1324583f4f2dc1d45d32  # time facade required by the pinned IsoNim core
+isonim=76c3d367a4667f5c401c2df27e4e2fb2961f93a8  # shared Markdown prose, titles and label provenance
+nim-everywhere=6a7af434d06786b62276280b2fec0698f0a5a6ae  # time facade required by the pinned IsoNim core
 nim-faststreams=82c8c3edb5fa7a4fdfcdb5d8ab53bbe1830d4503  # nim-faststreams@dev tip
 nim-stew=cc405401637dc7a32bea708374e26e33f6deca44  # nim-stew@codetracer tip
-isonim-docs=03615aef0782a8a859c632e0dca616b1154a39d4  # shared Markdown and DTCG compatibility imports
+isonim-docs=8883f3698445be0635466768c1d82296a0b35d54  # shared Markdown and DTCG compatibility imports

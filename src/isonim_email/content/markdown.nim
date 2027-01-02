@@ -881,6 +881,14 @@ proc inlineNodes(m: var MdCtx; spans: seq[InlineSpan]): seq[EmailNode] =
       let node = el(m.ctx, m.n, "s")
       for child in m.inlineNodes(s.children): m.ctx.r.appendChild(node, child)
       toks.add(Tok(node: node))
+    of ikEm:
+      let node = el(m.ctx, m.n, "em")
+      for child in m.inlineNodes(s.children): m.ctx.r.appendChild(node, child)
+      toks.add(Tok(node: node))
+    of ikStrong:
+      let node = el(m.ctx, m.n, "strong")
+      for child in m.inlineNodes(s.children): m.ctx.r.appendChild(node, child)
+      toks.add(Tok(node: node))
     of ikFootnoteRef:
       m.textTokens("[^" & s.text & "]", toks)
   m.emphasise(toks)
@@ -1046,6 +1054,7 @@ proc mapBlock(m: var MdCtx; b: Block; aligns: seq[string] = @[]):
     result.add m.paragraph(b.caption)
   of bkFootnotes: m.refuse("footnotes")
   of bkExcerptBreak: discard
+  of bkThematicBreak: result.add(el(m.ctx, m.n, "mailDivider"))
   of bkTabs: m.refuse("tabs (:::tabs)")
   of bkCardGrid: m.refuse("card grid (:::cards)")
   of bkHero: m.refuse("hero (:::hero)")

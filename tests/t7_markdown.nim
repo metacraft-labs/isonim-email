@@ -653,11 +653,13 @@ suite "mailMarkdown aligns table columns":
     # The cells keep their inline content.
     check outlineOf(aligned).contains("tr[td[codeInline[code]]td[em[em]]" &
       "td[a(href=https://e.x/l)[link]]td[plain]]")
-    # Without colons, or with fewer delimiter cells than cells: none.
+    # Without colons: none; a delimiter row with fewer cells than the header
+    # forms no table (GFM example 203).
     check cellAligns("| A | B |\n|---|---|\n| 1 | 2 |") ==
       @["th:-", "th:-", "td:-", "td:-"]
-    check cellAligns("| A | B |\n|--:|\n| 1 | 2 |") ==
+    check cellAligns("| A | B |\n|--:|---|\n| 1 | 2 |") ==
       @["th:right", "th:-", "td:right", "td:-"]
+    check cellAligns("| A | B |\n|--:|\n| 1 | 2 |") == newSeq[string]()
     # Spaces inside the delimiter row, and a row without outer pipes'
     # last cell.
     check cellAligns("| A | B | C |\n| :- | :-: | -: |\n| 1 | 2 | 3 |") ==

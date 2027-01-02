@@ -2516,34 +2516,34 @@
     "isonim": {
       "flake": false,
       "locked": {
-        "lastModified": 1795981597,
-        "narHash": "sha256-5cg4X0MEjNsRyrJwuTVcQuHwzYk1t4UR1JzIOo9npAQ=",
+        "lastModified": 1798869074,
+        "narHash": "sha256-UV+TlS2+ANsiobuRW4xyDY6WlqM3UtNvGIaDV0kvWB0=",
         "owner": "metacraft-labs",
         "repo": "isonim",
-        "rev": "0a84e2e92414f0d16dcd86b4a2b13533c762ef3b",
+        "rev": "76c3d367a4667f5c401c2df27e4e2fb2961f93a8",
         "type": "github"
       },
       "original": {
         "owner": "metacraft-labs",
         "repo": "isonim",
-        "rev": "0a84e2e92414f0d16dcd86b4a2b13533c762ef3b",
+        "rev": "76c3d367a4667f5c401c2df27e4e2fb2961f93a8",
         "type": "github"
       }
     },
     "isonim-docs": {
       "flake": false,
       "locked": {
-        "lastModified": 1792687797,
-        "narHash": "sha256-tvtQKGS8I+OS/AgFNrAnG5DkLyjLyh3q6IEV6s/nIBQ=",
+        "lastModified": 1798869152,
+        "narHash": "sha256-V1ziTr8JMi5f+xqCQ2h2CIeazR1wdUa5wrzfcvbba+o=",
         "owner": "metacraft-labs",
         "repo": "isonim-docs",
-        "rev": "03615aef0782a8a859c632e0dca616b1154a39d4",
+        "rev": "8883f3698445be0635466768c1d82296a0b35d54",
         "type": "github"
       },
       "original": {
         "owner": "metacraft-labs",
         "repo": "isonim-docs",
-        "rev": "03615aef0782a8a859c632e0dca616b1154a39d4",
+        "rev": "8883f3698445be0635466768c1d82296a0b35d54",
         "type": "github"
       }
     },
@@ -2692,17 +2692,17 @@
     "nim-everywhere": {
       "flake": false,
       "locked": {
-        "lastModified": 1795927271,
-        "narHash": "sha256-lclLh7u3OyTC7eAW+BW8orQH0HpN+Dk40Hl0QFV+mUw=",
+        "lastModified": 1798395141,
+        "narHash": "sha256-zs9ElCJr3i7Z5psYupkx0MljqBV8KAiSqEGNQAWMlFk=",
         "owner": "metacraft-labs",
         "repo": "nim-everywhere",
-        "rev": "cc97d76aeca9a8dcf36d1324583f4f2dc1d45d32",
+        "rev": "6a7af434d06786b62276280b2fec0698f0a5a6ae",
         "type": "github"
       },
       "original": {
         "owner": "metacraft-labs",
         "repo": "nim-everywhere",
-        "rev": "cc97d76aeca9a8dcf36d1324583f4f2dc1d45d32",
+        "rev": "6a7af434d06786b62276280b2fec0698f0a5a6ae",
         "type": "github"
       }
     },
